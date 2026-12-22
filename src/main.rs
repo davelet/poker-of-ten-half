@@ -13,6 +13,7 @@ mod systems;
 mod resources;
 mod plugins;
 mod constants;
+mod rules;
 
 // Create a prelude module for commonly used types
 pub mod prelude {
@@ -42,6 +43,8 @@ fn main() {
         .init_resource::<constants::FontAssets>()
         .init_resource::<constants::ImageAssets>()
         .init_resource::<constants::PanicState>()
+        .init_resource::<StopOrderCounter>()
+        .init_resource::<MatchOutcome>()
         .init_state::<AppState>()
         .enable_state_scoped_entities::<AppState>() // Enable StateScoped components for better cleanup
         .add_systems(Startup, setup)

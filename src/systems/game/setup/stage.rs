@@ -129,6 +129,17 @@ fn setup_deck_stage(parent: &mut ChildBuilder) {
                         ))
                         .insert(DeckArea::USED);
                 });
+
+            // 结算结果：每轮结束后由 match_ended 写入
+            parent
+                .spawn(TextBundle::from_section(
+                    BLANK_STRING,
+                    HanTextStyle::default()
+                        .with_color(bevy::prelude::Color::Srgba(BLACK))
+                        .with_font_size(18.0)
+                        .get_style(),
+                ))
+                .insert(MatchResultShown);
         });
 }
 
@@ -192,7 +203,12 @@ fn spawn_player(parent: &mut ChildBuilder, bg_color: Srgba, flex_direction: Flex
         .with_children(|parent| {
             let style = HanTextStyle::default().with_color(bevy::prelude::Color::Srgba(BLACK)).with_font_size(20.0).get_style();
             if has_content {
-                parent.spawn(TextBundle::from_section(format!("{}{}", PLAYER_PLOT_TEXT, generate_player_name(&turn)), style.clone()));
+                // 庄家就是玩家自己（南家），界面上要标出来
+                let dealer_tag = if turn == MatchState::DealingSouth { "（庄家）" } else { "" };
+                parent.spawn(TextBundle::from_section(
+                    format!("{}{}{}", PLAYER_PLOT_TEXT, generate_player_name(&turn), dealer_tag),
+                    style.clone(),
+                ));
                 parent.spawn(TextBundle::from_section("豆子100", style.clone()));
                 spawn_cards(parent, &turn);
             } else {

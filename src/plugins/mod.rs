@@ -21,15 +21,21 @@ pub fn menu_plugin(app: &mut App) {
 pub fn game_plugin(app: &mut App) {
     app.init_state::<MatchState>()
         .init_state::<DealPokerInMatch>()
-        .add_systems(OnEnter(AppState::Game), (shuffle_cards, game_setup, update_stage).chain())
+        .add_systems(OnEnter(AppState::Game), (shuffle_cards, setup_match_seats, game_setup, update_stage).chain())
         .add_systems(Update, (game_button_action, game_key_input).run_if(in_state(AppState::Game)))
+        .add_systems(
+            Update,
+            show_match_result
+                .run_if(in_state(AppState::Game))
+                .run_if(resource_changed::<MatchOutcome>),
+        )
         .add_systems(OnEnter(MatchState::SouthTurn), waiting_deal_south)
         .add_systems(OnEnter(MatchState::DealingSouth), deal_south)
         .add_systems(OnEnter(MatchState::EastTurn), deal_east)
         .add_systems(OnEnter(MatchState::NorthTurn), deal_north)
         .add_systems(OnEnter(MatchState::WestTurn), deal_west)
         .add_systems(OnEnter(MatchState::Ended), match_ended)
-        .add_systems(OnEnter(MatchState::Idle), match_cleanup)
+        .add_systems(OnEnter(MatchState::Idle), (match_cleanup, shuffle_cards, update_stage).chain())
         .add_systems(OnEnter(DealPokerInMatch::Deal), display_pokers)
         .add_systems(OnEnter(DealPokerInMatch::End), next_player)
         .add_systems(OnExit(AppState::Game), despawn_screen::<OnGameScreen>);
@@ -39,9 +45,7 @@ pub fn exit_plugin(app: &mut App) {
     app.add_systems(OnEnter(AppState::Panic), exit_screen);
 }
 
-fn exit_screen(mut commands: Commands) {
-    // commands.spawn((
-    //     NodeBundle
-    // ))
+fn exit_screen() {
+    // TODO: 换成真正的 Panic 界面（当前只保留日志）
     eprintln!("123-----------");
 }

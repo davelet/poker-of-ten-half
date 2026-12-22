@@ -1,8 +1,8 @@
 use bevy::{color::palettes::css::*, prelude::*};
 
-use crate::{components::prelude::*, constants::*, HanTextStyle};
+use crate::{components::prelude::*, constants::*, resources::prelude::MatchPlayerCount, HanTextStyle};
 
-pub fn place_header(parent: &mut ChildBuilder) {
+pub fn place_header(parent: &mut ChildBuilder, player_count: &MatchPlayerCount) {
     let style = HanTextStyle::default().with_color(bevy::prelude::Color::Srgba(BLACK)).with_font_size(30.0).get_style();
     parent
         .spawn(NodeBundle {
@@ -42,7 +42,9 @@ pub fn place_header(parent: &mut ChildBuilder) {
                     ..default()
                 })
                 .with_children(|parent| {
-                    parent.spawn((TextBundle::from_section("双人对局", style.clone()),));
+                    // 庄家就是玩家自己（南家），明确告诉玩家他享有平局判胜的优势
+                    let title = format!("{} · 你是庄家，平局算你赢", player_count.as_str());
+                    parent.spawn((TextBundle::from_section(title, style.clone()),));
                 });
 
             parent

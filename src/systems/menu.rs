@@ -226,7 +226,7 @@ pub fn update_player_count_display(
             if matches!(button_tag, ButtonOnMenuPage::PlayerCountButton) {
                 for &child in children.iter() {
                     if let Ok(mut text) = text_query.get_mut(child) {
-                        text.sections[0].value = format!("对手数量: {}(P)", player_count.as_str());
+                        text.sections[0].value = format!("对手数量: {}(P)", player_count.count());
                     }
                 }
             }
