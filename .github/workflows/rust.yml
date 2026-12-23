@@ -16,6 +16,15 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
+    - name: 安装 Linux 系统依赖
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          pkg-config clang cmake \
+          libasound2-dev libudev-dev \
+          libx11-dev libx11-xcb-dev libxcb1-dev libxcursor-dev libxrandr-dev \
+          libxi-dev libxkbcommon-dev libxkbcommon-x11-dev \
+          libgl1-mesa-dev libwayland-dev
     - name: Build
       run: cargo build --verbose
     - name: Run tests
