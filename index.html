@@ -67,6 +67,44 @@
             animation: spin 0.9s linear infinite;
         }
         @keyframes spin { to { transform: rotate(360deg); } }
+        #exit-fallback {
+            position: fixed;
+            inset: 0;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 18px;
+            background: #0b241a;
+            color: #f2efe6;
+            font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+            text-align: center;
+            z-index: 20;
+        }
+        #exit-fallback.visible { display: flex; }
+        #exit-fallback h1 {
+            margin: 0;
+            font-size: 26px;
+            letter-spacing: 0.06em;
+            color: #e8b44a;
+        }
+        #exit-fallback p {
+            margin: 0;
+            max-width: 460px;
+            line-height: 1.7;
+            font-size: 15px;
+            color: #d7d3c8;
+        }
+        #exit-fallback button {
+            padding: 10px 24px;
+            border: 1px solid #e8b44a;
+            border-radius: 8px;
+            background: transparent;
+            color: #e8b44a;
+            font-size: 15px;
+            cursor: pointer;
+        }
+        #exit-fallback button:hover { background: rgba(232, 180, 74, 0.12); }
     </style>
 </head>
 <body>
@@ -76,6 +114,11 @@
     <div id="loading">
         <div class="spinner"></div>
         <div id="loading-text">正在加载牌面、字体与音效…</div>
+    </div>
+    <div id="exit-fallback">
+        <h1>已退出游戏</h1>
+        <p>浏览器不允许自动关闭非脚本打开的标签页，请手动关闭当前标签页。</p>
+        <button type="button" id="retry-close">再次尝试关闭</button>
     </div>
 
     <script type="module">
@@ -95,6 +138,20 @@
         }
         window.addEventListener('resize', fitStage);
         fitStage();
+
+        // 由 Rust 的退出确认调用：优先关闭当前标签页；若被浏览器拦截则展示兜底提示
+        const exitFallback = document.getElementById('exit-fallback');
+        window.__pokerExit = function () {
+            window.close();
+            setTimeout(() => {
+                stage.style.display = 'none';
+                loading.classList.add('hidden');
+                exitFallback.classList.add('visible');
+            }, 250);
+        };
+        document.getElementById('retry-close').addEventListener('click', () => {
+            window.close();
+        });
 
         try {
             // wasm-bindgen --target web 生成的入口；init() 会触发 Rust 的 main()

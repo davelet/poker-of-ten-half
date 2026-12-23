@@ -343,7 +343,14 @@ pub fn cleanup_modal(
     *modal = UiModalOpen::None;
 }
 
-/// 请求退出：浏览器无法关闭标签页，此时只关闭弹层，避免停止 winit 事件循环导致画面卡死
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(js_name = __pokerExit)]
+    fn js_exit();
+}
+
+/// 请求退出：桌面端发送 AppExit；Web 端调用 window.close()（若被浏览器拦截，index.html 会显示兜底提示）
 #[allow(unused_variables)]
 fn request_exit(app_exit: &mut MessageWriter<AppExit>, modal: &mut UiModalOpen) {
     #[cfg(not(target_arch = "wasm32"))]
@@ -351,6 +358,7 @@ fn request_exit(app_exit: &mut MessageWriter<AppExit>, modal: &mut UiModalOpen) 
     #[cfg(target_arch = "wasm32")]
     {
         *modal = UiModalOpen::None;
+        js_exit();
     }
 }
 
