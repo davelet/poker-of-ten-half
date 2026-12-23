@@ -343,6 +343,17 @@ pub fn cleanup_modal(
     *modal = UiModalOpen::None;
 }
 
+/// 请求退出：浏览器无法关闭标签页，此时只关闭弹层，避免停止 winit 事件循环导致画面卡死
+#[allow(unused_variables)]
+fn request_exit(app_exit: &mut MessageWriter<AppExit>, modal: &mut UiModalOpen) {
+    #[cfg(not(target_arch = "wasm32"))]
+    app_exit.write(AppExit::Success);
+    #[cfg(target_arch = "wasm32")]
+    {
+        *modal = UiModalOpen::None;
+    }
+}
+
 /// 退出确认弹层的键盘操作：Y / 回车 = 确认退出，N / Esc = 取消
 pub fn exit_confirm_keys(
     keyboard_input: Res<ButtonInput<KeyCode>>,
@@ -354,7 +365,7 @@ pub fn exit_confirm_keys(
     }
     let enter = keyboard_input.just_pressed(KeyCode::Enter) || keyboard_input.just_pressed(KeyCode::NumpadEnter);
     if keyboard_input.just_pressed(KeyCode::KeyY) || enter {
-        app_exit.write(AppExit::Success);
+        request_exit(&mut app_exit, &mut modal);
     } else if keyboard_input.just_pressed(KeyCode::KeyN) || keyboard_input.just_pressed(KeyCode::Escape) {
         *modal = UiModalOpen::None;
     }
@@ -372,7 +383,7 @@ pub fn modal_button_clicks(
     for (action, _pressed) in &query {
         match action {
             ModalAction::ConfirmExit => {
-                app_exit.write(AppExit::Success);
+                request_exit(&mut app_exit, &mut modal);
             },
             ModalAction::Cancel => {
                 *modal = UiModalOpen::None;

@@ -22,3 +22,24 @@ jobs:
       run: cargo test --verbose
     - name: Clippy
       run: cargo clippy --all-targets -- -D warnings
+
+  wasm-check:
+    runs-on: ubuntu-latest
+    env:
+      WASM_BINDGEN_VERSION: '0.2.130' # 与 Cargo.lock 保持一致
+    steps:
+    - uses: actions/checkout@v4
+    - uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: 1.97.1
+        targets: wasm32-unknown-unknown
+    - uses: taiki-e/install-action@v2
+      with:
+        tool: wasm-bindgen-cli@${{ env.WASM_BINDGEN_VERSION }}
+    - uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: wasm
+    - name: Build WASM
+      run: cargo build --locked --target wasm32-unknown-unknown
+    - name: Generate web bindings
+      run: wasm-bindgen --target web --out-dir /tmp/web-check --out-name poker-of-ten-half target/wasm32-unknown-unknown/debug/poker-of-ten-half.wasm

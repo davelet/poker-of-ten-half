@@ -83,11 +83,39 @@ cargo run
 
 Windows 下也可以直接双击 `run-debug.bat`，或者双击 `run.bat`（默认启动 debug 模式，`run.bat release` 走 release 模式；`run.bat -h` 查看帮助）。`run.bat` 会自动补齐 `CARGO_HOME` / `RUSTUP_HOME` / `BEVY_ASSET_ROOT`，并在找不到 GNU 工具链时回退到默认工具链。两者内部都走 `cargo run`，因此资源目录能正确解析。若直接双击 `target\debug\poker-of-ten-half.exe`，需要先设置 `BEVY_ASSET_ROOT` 指向项目根目录，否则找不到 `assets/`。
 
-# WASM
+# WASM（浏览器运行）
 
-**当前暂不支持 WASM 运行。**
+支持编译到 `wasm32-unknown-unknown`，在浏览器里直接玩。资源沿用相对路径 `assets/`，因此兼容 GitHub Pages 的子路径部署（如 `https://<用户>.github.io/<仓库>/`）。Web 端固定 1280×720 逻辑分辨率，由 `index.html` 按浏览器视口等比缩放；浏览器音频策略要求先点击或按键才会出声。
 
-Bevy 0.20.1 下 `Cargo.toml` 未直接依赖 `wasm-bindgen`，源码也没有 `greet` 导出；原 `index.html` 引用的 `poker-of-ten-half.js` / `greet()` 不存在。曾尝试 `wasm-server-runner` 与 `wasm-bindgen` + `trunk` 两种方案，后者加载不了静态资源；`bevy_audio` 与 `assets/` 图片资产也尚未在 wasm32 下验证。因此下面不再提供构建命令，避免误导：
+本地构建（Windows 双击 `build-wasm.bat`，Linux / macOS 运行 `./build-wasm.sh`）：
 
-- 本地桌面端（Windows / Linux）正常运行；
-- 若后续要做 WASM，需要先补齐依赖与入口导出，并验证音频/图片资产在浏览器下的加载路径。
+```bash
+rustup target add wasm32-unknown-unknown
+# 版本必须与 Cargo.lock 中的 wasm-bindgen 一致（当前 0.2.130）
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+cargo build --release --locked --target wasm32-unknown-unknown
+wasm-bindgen --target web --out-dir web --out-name poker-of-ten-half \
+    target/wasm32-unknown-unknown/release/poker-of-ten-half.wasm
+cp index.html web/
+cp -r assets web/
+touch web/.nojekyll
+python -m http.server 8080 --directory web   # 打开 http://localhost:8080/
+```
+
+> 注意：WASM 必须通过 HTTP 静态服务器访问，不能直接双击 `file://` 打开（`fetch` 与 ES module 受浏览器限制）。
+
+# 发布与在线试玩（GitHub Actions）
+
+- `.github/workflows/rust.yml`：推送或 PR 到 `develop` 时执行桌面端测试、Clippy 与 WASM 编译检查。
+- `.github/workflows/release.yml`：**每次推送任意 tag**（例如 `git tag release-0.3 && git push origin release-0.3`）自动完成：
+  1. 编译打包 Windows x86_64（`.zip`）、Linux x86_64 与 macOS arm64（`.tar.gz`），压缩包内含可执行文件与 `assets/`；
+  2. 编译 WebAssembly，生成完整静态站点（`index.html` + JS/WASM + `assets/` + `.nojekyll`）并打包为 `-web.zip`；
+  3. 基于该 tag 创建 GitHub Release，附上全部压缩包；
+  4. 将 Web 版部署到 GitHub Pages，可直接在线游玩。
+
+启用在线试玩需要在仓库做一次性配置：
+
+1. **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**；
+2. **Settings → Actions → General → Workflow permissions** 选择 **Read and write permissions**（用于自动创建 Release；Pages 部署由工作流中的 `id-token: write` 授权）。
+
+配置后推送一个 tag，部署完成即可访问 `https://davelet.github.io/poker-of-ten-half/`（按实际用户名/仓库名替换）。

@@ -1,0 +1,188 @@
+name: Release
+
+# 每次推送 tag 都触发：打包桌面跨平台版本 + WebAssembly，创建 Release 并更新 GitHub Pages
+on:
+  push:
+    tags:
+      - '*'
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  WASM_BINDGEN_VERSION: '0.2.130' # 必须与 Cargo.lock 中的 wasm-bindgen 版本一致
+
+jobs:
+  build-desktop:
+    name: 桌面版 ${{ matrix.plat }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            plat: windows-x86_64
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            plat: linux-x86_64
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            plat: macos-aarch64
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Linux 系统依赖
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config clang cmake \
+            libasound2-dev libudev-dev \
+            libx11-dev libx11-xcb-dev libxcb1-dev libxcursor-dev libxrandr-dev \
+            libxi-dev libxkbcommon-dev libxkbcommon-x11-dev \
+            libgl1-mesa-dev libwayland-dev
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.97.1
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: desktop-${{ matrix.plat }}
+
+      - name: 编译 release 版本
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: 打包（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tag = ($env:GITHUB_REF_NAME -replace '[\\/:*?"<>|]', '-')
+          $name = "poker-of-ten-half-$tag-${{ matrix.plat }}"
+          $stage = "dist/$name"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/poker-of-ten-half.exe" $stage
+          Copy-Item -Recurse assets $stage
+          Copy-Item README.md $stage
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path $stage -DestinationPath "dist/$name.zip"
+
+      - name: 打包（Linux / macOS）
+        if: runner.os != 'Windows'
+        run: |
+          tag="${GITHUB_REF_NAME//\//-}"
+          name="poker-of-ten-half-$tag-${{ matrix.plat }}"
+          stage="dist/$name"
+          mkdir -p "$stage"
+          cp "target/${{ matrix.target }}/release/poker-of-ten-half" "$stage/"
+          cp -r assets "$stage/"
+          cp README.md "$stage/"
+          tar -czf "dist/$name.tar.gz" -C dist "$name"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.plat }}
+          path: ${{ runner.os == 'Windows' && 'dist/*.zip' || 'dist/*.tar.gz' }}
+          if-no-files-found: error
+
+  build-wasm:
+    name: WebAssembly（浏览器可玩）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.97.1
+          targets: wasm32-unknown-unknown
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen-cli@${{ env.WASM_BINDGEN_VERSION }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: wasm
+
+      - name: 编译 wasm32 release 版本
+        run: cargo build --release --locked --target wasm32-unknown-unknown
+
+      - name: 生成浏览器可玩站点
+        run: |
+          mkdir -p web dist
+          wasm-bindgen --target web --out-dir web --out-name poker-of-ten-half \
+            target/wasm32-unknown-unknown/release/poker-of-ten-half.wasm
+          cp index.html web/
+          cp -r assets web/
+          # GitHub Pages 默认由 Jekyll 处理，下划线开头的文件（_bg.wasm）会被忽略
+          touch web/.nojekyll
+          tag="${GITHUB_REF_NAME//\//-}"
+          (cd web && zip -r "../dist/poker-of-ten-half-$tag-web.zip" .)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-site
+          path: web
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-bundle
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    name: 创建 GitHub Release
+    needs: [build-desktop, build-wasm]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/*.zip
+            artifacts/*.tar.gz
+          generate_release_notes: true
+          body: |
+            ## 在线试玩
+            https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+
+            ## 下载桌面版
+            - Windows：`.zip`
+            - Linux / macOS：`.tar.gz`（解压后运行 `poker-of-ten-half`，需附带 `assets/` 目录）
+
+  deploy-pages:
+    name: 部署在线试玩到 GitHub Pages
+    needs: build-wasm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-site
+          path: web-site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web-site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

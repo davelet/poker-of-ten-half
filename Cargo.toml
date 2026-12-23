@@ -8,3 +8,9 @@ bevy = { version = "0.20.1", features = ["complex_script_segmentation", "wav"] }
 rand = "0.8.5"
 # rand_core = "0.6"
 # bevy_rand = { version = "0.7", features = ["rand_chacha", "wyrand"] }
+
+# 版本需与 Cargo.lock 中的 wasm-bindgen 及 CI 中的 wasm-bindgen-cli 保持一致；
+# rand 0.8 依赖 getrandom 0.2，wasm32-unknown-unknown 下需要启用 js 后端
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2.130"
+getrandom = { version = "0.2.16", features = ["js"] }

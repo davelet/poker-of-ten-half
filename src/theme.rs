@@ -66,7 +66,10 @@ pub const FONT_SUB: f32 = 16.0;
 // 尺寸规格（1280×720 设计稿）
 // ---------------------------------------------------------------------------
 
+// 仅桌面端用于窗口最小尺寸约束；Web 端由 index.html 按同一设计尺寸等比缩放
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub const WINDOW_MIN_WIDTH: f32 = 1280.0;
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub const WINDOW_MIN_HEIGHT: f32 = 720.0;
 
 pub const HEADER_HEIGHT: f32 = 64.0;

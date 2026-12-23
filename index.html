@@ -1,20 +1,112 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>My WASM App</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>推十点半</title>
+    <link rel="icon" type="image/png" href="assets/poker-title.png">
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #0b241a;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        body {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        /* 与桌面端相同的 1280×720 设计稿，由 JS 按视口等比缩放 */
+        #stage {
+            position: relative;
+            flex: none;
+            width: 1280px;
+            height: 720px;
+            transform-origin: center center;
+            background: #0e4b33;
+            box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+        }
+        #game-canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            outline: none;
+            touch-action: none;
+        }
+        #loading {
+            position: fixed;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 14px;
+            background: #0b241a;
+            color: #f2efe6;
+            font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+            font-size: 20px;
+            letter-spacing: 0.08em;
+            z-index: 10;
+            transition: opacity 0.3s ease;
+        }
+        #loading.hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+        #loading .spinner {
+            width: 36px;
+            height: 36px;
+            border: 3px solid rgba(232, 180, 74, 0.25);
+            border-top-color: #e8b44a;
+            border-radius: 50%;
+            animation: spin 0.9s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
 </head>
 <body>
+    <div id="stage">
+        <canvas id="game-canvas" tabindex="0"></canvas>
+    </div>
+    <div id="loading">
+        <div class="spinner"></div>
+        <div id="loading-text">正在加载牌面、字体与音效…</div>
+    </div>
+
     <script type="module">
-        import init, { greet } from './poker-of-ten-half.js';
+        const DESIGN_WIDTH = 1280;
+        const DESIGN_HEIGHT = 720;
+        const stage = document.getElementById('stage');
+        const loading = document.getElementById('loading');
+        const loadingText = document.getElementById('loading-text');
+        const canvas = document.getElementById('game-canvas');
 
-        async function start() {
-            await init('./poker-of-ten-half_bg.wasm');
-            greet();
+        function fitStage() {
+            const scale = Math.min(
+                window.innerWidth / DESIGN_WIDTH,
+                window.innerHeight / DESIGN_HEIGHT
+            );
+            stage.style.transform = `scale(${scale})`;
         }
+        window.addEventListener('resize', fitStage);
+        fitStage();
 
-        start();
+        try {
+            // wasm-bindgen --target web 生成的入口；init() 会触发 Rust 的 main()
+            const mod = await import('./poker-of-ten-half.js');
+            await mod.default();
+            canvas.focus();
+            loading.classList.add('hidden');
+        } catch (err) {
+            loading.querySelector('.spinner')?.remove();
+            loadingText.textContent = `加载失败：${err?.message ?? err}，请刷新页面重试。`;
+            console.error(err);
+        }
     </script>
 </body>
 </html>
