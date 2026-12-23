@@ -66,6 +66,8 @@ fn game_app(player_count: MatchPlayerCount) -> App {
     app.add_plugins((MinimalPlugins, StatesPlugin, InputPlugin))
         .init_state::<AppState>()
         .insert_resource(player_count)
+        // 集成测试用紧循环：关闭 AI 出牌节奏延时（见方案 4.1）
+        .insert_resource(TurnPace::ZERO)
         .init_resource::<InputRequest>()
         .init_resource::<StopOrderCounter>()
         .init_resource::<MatchOutcome>()
@@ -428,4 +430,119 @@ fn stopping_after_all_bots_stopped_ends_the_round_instead_of_looping() {
         "本轮应在有限帧内结束（实际 {frames} 帧），不能陷入状态死循环"
     );
     println!("玩家最后停牌，本轮在 {frames} 帧内结束");
+}
+
+/// 真实节奏（非 ZERO）下按 N 要牌：待展示记录必须被 `display_pokers` 消费后
+/// 才允许 `next_player` 推进下一家，否则玩家牌会显示到别家卡槽、界面看起来「要不了牌」。
+#[test]
+fn real_pace_draw_displays_before_advancing() {
+    let mut app = game_app(MatchPlayerCount::Two);
+    app.insert_resource(TurnPace::default());
+    app.update();
+    app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::Game);
+    app.update();
+
+    // 只按一次 N
+    app.world_mut().resource_mut::<InputRequest>().spam_n = true;
+    app.update();
+    app.world_mut().resource_mut::<InputRequest>().spam_n = false;
+
+    // 展示完成、等待计时结束之前，回合不得被抢先交给东家；
+    // 且进入 DealPokerInMatch::End 时，不允许有未消费的 DealingPokerRecord 残留。
+    for _ in 0..10 {
+        app.update();
+        let state = *app.world().resource::<State<MatchState>>().get();
+        let deal = *app.world().resource::<State<DealPokerInMatch>>().get();
+        let advance_ready = app.world().resource::<TurnWait>().advance_ready;
+        let records = app.world_mut().query::<&DealingPokerRecord>().iter(app.world()).count();
+        assert_eq!(state, MatchState::DealingSouth, "展示未完成就抢先推进了回合");
+        if deal == DealPokerInMatch::End {
+            assert_eq!(records, 0, "展示已结束仍有未消费的待展示牌");
+            assert!(advance_ready, "展示结束应置位一次性推进令牌");
+        }
+    }
+
+    // 真实节奏下继续在 SouthTurn 要牌，玩家应能再拿到牌，而不是卡死
+    let mut frames = 0;
+    while frames < 3000 {
+        frames += 1;
+        app.world_mut().resource_mut::<InputRequest>().spam_n =
+            *app.world().resource::<State<MatchState>>().get() == MatchState::SouthTurn;
+        app.update();
+        let deal = *app.world().resource::<State<DealPokerInMatch>>().get();
+        let advance_ready = app.world().resource::<TurnWait>().advance_ready;
+        let records = app.world_mut().query::<&DealingPokerRecord>().iter(app.world()).count();
+        // 展示完成后的等待期不允许有未消费的待展示牌；
+        // 刚发起发牌、尚未进入 Deal 的那一帧可以有 1 条记录，属正常过渡态。
+        if deal == DealPokerInMatch::End && advance_ready {
+            assert_eq!(records, 0, "frame {frames}: 展示完成后仍有未消费的待展示牌");
+        }
+        if hand_size(&mut app, MatchState::DealingSouth) >= 2
+            || *app.world().resource::<State<MatchState>>().get() == MatchState::Ended
+        {
+            break;
+        }
+    }
+    assert!(
+        hand_size(&mut app, MatchState::DealingSouth) >= 2
+            || *app.world().resource::<State<MatchState>>().get() == MatchState::Ended,
+        "真实节奏下玩家应能连续要牌（跑了 {frames} 帧）"
+    );
+}
+
+/// 牌堆耗尽规则（ROADMAP 3.2）：本轮不把废牌洗回，直接用现有手牌结算并结束；
+/// 按 R 重开才重新洗整副牌。
+#[test]
+fn deck_exhaustion_ends_round_without_reshuffling_until_restart() {
+    let mut app = game_app(MatchPlayerCount::Two);
+    app.update();
+    app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::Game);
+    app.update();
+
+    // 进入对局后只留 1 张牌在牌堆，其余记为已弃，模拟牌堆即将发空
+    {
+        let world = app.world_mut();
+        let mut query = world.query::<&mut PokerCardStatus>();
+        let mut kept = 0usize;
+        for mut status in query.iter_mut(world) {
+            if *status == PokerCardStatus::OnTable {
+                if kept == 0 {
+                    kept = 1;
+                } else {
+                    *status = PokerCardStatus::Used;
+                }
+            }
+        }
+        assert_eq!(kept, 1);
+        app.world_mut().resource_mut::<DeckCount>().sync(1, 53);
+    }
+
+    // 玩家按 N 拿走最后一张，后续要牌触发牌堆耗尽 → 本轮结束
+    app.world_mut().resource_mut::<InputRequest>().spam_n = true;
+    let mut frames = 0;
+    while frames < 600 {
+        frames += 1;
+        app.update();
+        if *app.world().resource::<State<MatchState>>().get() == MatchState::Ended {
+            break;
+        }
+    }
+    assert_eq!(
+        *app.world().resource::<State<MatchState>>().get(),
+        MatchState::Ended,
+        "牌堆耗尽应在有限帧内结束本轮（实际 {frames} 帧）"
+    );
+    assert_eq!(status_counts(&mut app), (0, 0, 54, 0), "手牌全部弃入废牌堆，不自动洗回");
+
+    let outcome = app.world().resource::<MatchOutcome>();
+    assert_eq!(outcome.seats.len(), 3, "牌堆耗尽时每个参与座位都应留下结算结果");
+    assert!(outcome.winner.is_some(), "牌堆耗尽仍应正常裁决出赢家");
+
+    // 耗尽后按 R 重开：整副 54 张重新回到牌堆
+    app.world_mut().resource_mut::<InputRequest>().spam_n = false;
+    app.world_mut().resource_mut::<InputRequest>().restart = true;
+    app.update();
+    app.world_mut().resource_mut::<InputRequest>().restart = false;
+    app.update();
+    assert_eq!(status_counts(&mut app), (54, 0, 0, 0), "按 R 重开应重新洗整副牌");
 }

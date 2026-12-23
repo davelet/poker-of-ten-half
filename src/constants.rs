@@ -1,16 +1,17 @@
-use std::sync::OnceLock;
+use std::{collections::HashMap, sync::OnceLock};
 
-use bevy::{
-    asset::Handle,
-    color::{palettes::css::*, Color},
-    prelude::*,
-    text::Font,
-    ui::BackgroundColor,
-};
+use bevy::{asset::Handle, audio::AudioSource, prelude::*, text::Font};
+
+use crate::components::prelude::{PokerCard, PokerSuiteEnum};
 
 pub const MENU_TITLE: &str = "推十点半";
 pub const APP_FONT: &str = "Alibaba-PuHuiTi-Regular.otf";
 pub const APP_ICON: &str = "poker-title.png";
+pub const CARD_BACK_IMAGE: &str = "cards/card_back.png";
+pub const FELT_PATTERN_IMAGE: &str = "felt_pattern.png";
+pub const SOUND_DEAL: &str = "audio/deal.wav";
+pub const SOUND_CLICK: &str = "audio/click.wav";
+pub const SOUND_RESULT: &str = "audio/result.wav";
 
 // Replace unsafe global variables with resources
 #[derive(Resource, Default)]
@@ -23,9 +24,49 @@ pub struct ImageAssets {
     pub app_icon: Option<Handle<Image>>,
 }
 
+/// 54 张牌面 + 卡背 + 毡面暗纹的预加载句柄（Splash 阶段一次加载，避免发牌时才加载闪烁）
 #[derive(Resource, Default)]
-pub struct PanicState {
-    pub flag: bool,
+pub struct CardImageAssets {
+    pub faces: HashMap<(u8, i8), Handle<Image>>,
+    pub back: Option<Handle<Image>>,
+    pub felt: Option<Handle<Image>>,
+}
+
+impl CardImageAssets {
+    /// 花色索引：0 黑桃 / 1 红桃 / 2 方片 / 3 梅花 / 4 Joker
+    pub fn suite_index(suite: PokerSuiteEnum) -> u8 {
+        match suite {
+            PokerSuiteEnum::Spade => 0,
+            PokerSuiteEnum::Heart => 1,
+            PokerSuiteEnum::Diamond => 2,
+            PokerSuiteEnum::Club => 3,
+            PokerSuiteEnum::Joker => 4,
+        }
+    }
+
+    pub fn face(&self, card: &PokerCard) -> Option<&Handle<Image>> {
+        self.faces.get(&(Self::suite_index(card.suite.suite), card.rank.rank))
+    }
+
+    pub fn path_of(suite: PokerSuiteEnum, rank: i8) -> String {
+        match suite {
+            PokerSuiteEnum::Spade => format!("cards/spade_{rank}.png"),
+            PokerSuiteEnum::Heart => format!("cards/heart_{rank}.png"),
+            PokerSuiteEnum::Diamond => format!("cards/diamond_{rank}.png"),
+            PokerSuiteEnum::Club => format!("cards/club_{rank}.png"),
+            PokerSuiteEnum::Joker => {
+                if rank == -1 { "cards/joker_big.png".to_string() } else { "cards/joker_small.png".to_string() }
+            },
+        }
+    }
+}
+
+/// 三件音效（发牌 / 按钮 / 结算）的预加载句柄
+#[derive(Resource, Default)]
+pub struct SoundAssets {
+    pub deal: Option<Handle<AudioSource>>,
+    pub click: Option<Handle<AudioSource>>,
+    pub result: Option<Handle<AudioSource>>,
 }
 
 // 启动时（Splash）一次性写入的全局句柄。
@@ -39,20 +80,19 @@ pub static ICON_IMAGE: OnceLock<Handle<Image>> = OnceLock::new();
 /// 是否发生过 panic（panic hook 里置位）
 pub static PANIC_FLAG: OnceLock<bool> = OnceLock::new();
 
-pub const TEXT_COLOR: Color = Color::srgb(0.9, 0.9, 0.9);
 pub const PLAYER_PLOT_TEXT: &str = "玩家：";
 pub const BLANK_STRING: &str = "";
-pub const START_BUTTON_TEXT: &str = "来一局(C)";
-pub const EXIT_BUTTON_TEXT: &str = "退出程序(Q)";
-pub const RETURN_TO_MENU_BUTTON_TEXT: &str = "返回前页(B)";
-pub const RENEW_GAME_BUTTON_TEXT: &str = "重新开始(R)";
-pub const DEAL_POKER_BUTTON_TEXT: &str = "发一张牌(N)";
-pub const STOP_DEALING_BUTTON_TEXT: &str = "我牌够了(J)";
+// 按钮文案只保留动作，快捷键统一放在菜单/底栏的提示行里（见 theme.rs）
+pub const START_BUTTON_TEXT: &str = "来一局";
+pub const EXIT_BUTTON_TEXT: &str = "退出";
+pub const RETURN_TO_MENU_BUTTON_TEXT: &str = "返回菜单";
+pub const RENEW_GAME_BUTTON_TEXT: &str = "重新开始";
+pub const DEAL_POKER_BUTTON_TEXT: &str = "要一张牌";
+pub const STOP_DEALING_BUTTON_TEXT: &str = "我牌够了";
 pub const POKER_EMPTY_SLOT_TEXT: &str = "空位";
 pub const TOTAL_POINT_TEXT: &str = "总点数：";
 pub const PLAYER_BEANS_TEXT: &str = "豆子";
 pub const POKER_DECK_AVAILABLE_TEXT: &str = "牌堆";
 pub const POKER_USED_TEXT: &str = "已弃牌";
-pub const START_BUTTON_NORMAL_COLOR: BackgroundColor = BackgroundColor(Color::Srgba(CRIMSON));
-pub const START_BUTTON_HOVER_COLOR: BackgroundColor = BackgroundColor(Color::Srgba(GREEN));
-// pub const START_BUTTON_CLICK_COLOR: BackgroundColor = BackgroundColor(Color::Srgba(CRIMSON));
+pub const MENU_SHORTCUTS_TEXT: &str = "C 开局 · P 换对手数 · Q 退出";
+pub const GAME_SHORTCUTS_TEXT: &str = "N 要牌 · J 停牌 · R 重开 · B 返回菜单 · Q 退出";

@@ -1,30 +1,91 @@
-use bevy::picking::hover::Hovered;
-use bevy::ui_widgets::Button;
-use bevy::{color::palettes::css::*, prelude::*};
+use bevy::{picking::hover::Hovered, prelude::*, ui_widgets::Button};
 
-use crate::{components::prelude::*, constants::*, resources::MatchPlayerCount, HanTextStyle, MatchState};
+use crate::{components::prelude::*, constants::*, resources::MatchPlayerCount, theme::*, HanTextStyle, MatchState};
 
 use crate::rules::INITIAL_BEANS;
 
-pub fn place_stage(parent: &mut ChildSpawnerCommands, player_count: &MatchPlayerCount) {
+/// 卡槽外框：发牌/重开时切换「空槽低对比」与「白底卡面」两种样式
+#[derive(Component, Debug, Clone, Copy)]
+pub struct CardSlotFrame(pub MatchState, pub u8);
+
+pub fn place_stage(
+    parent: &mut ChildSpawnerCommands,
+    player_count: &MatchPlayerCount,
+    card_images: &CardImageAssets,
+) {
     parent
         .spawn((
             Node {
                 width: percent(100.0),
                 flex_grow: 1.0,
-                align_items: AlignItems::Center,
                 flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::Center,
-                padding: UiRect::all(px(10.0)),
                 ..default()
             },
-            BackgroundColor(Color::Srgba(LIGHT_CYAN)),
+            BackgroundColor(FELT),
         ))
         .with_children(|parent| {
-            // 三行布局：对面、中、自己。其中中间的包括左边、中桌、右边
+            // 可平铺毡面暗纹（P2 资产，低透明度，作为最底层子节点）
+            if let Some(felt) = &card_images.felt {
+                parent.spawn((
+                    ImageNode {
+                        image: felt.clone(),
+                        color: Color::srgba(1.0, 1.0, 1.0, 0.28),
+                        image_mode: NodeImageMode::Tiled {
+                            tile_x: true,
+                            tile_y: true,
+                            stretch_value: 1.0,
+                        },
+                        ..default()
+                    },
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: percent(100.0),
+                        height: percent(100.0),
+                        ..default()
+                    },
+                ));
+            }
+            // 三行：北 32% / 中 36% / 南 32%，与 3.6 尺寸预算一致
             place_north_line(parent);
             place_center_line(parent, player_count);
             place_south_line(parent);
+        });
+}
+
+pub fn place_bottom_bar(parent: &mut ChildSpawnerCommands) {
+    parent
+        .spawn((
+            Node {
+                width: percent(100.0),
+                height: px(BOTTOM_BAR_HEIGHT),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                row_gap: px(6.0),
+                ..default()
+            },
+            BackgroundColor(PANEL),
+        ))
+        .with_children(|parent| {
+            parent
+                .spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    column_gap: px(20.0),
+                    ..default()
+                })
+                .with_children(|parent| {
+                    spawn_game_button(parent, DEAL_POKER_BUTTON_TEXT, 180.0, ButtonOnGamePage::DealPokerButton, ThemeButtonKind::Primary);
+                    spawn_game_button(parent, STOP_DEALING_BUTTON_TEXT, 180.0, ButtonOnGamePage::StopDealingButton, ThemeButtonKind::Secondary);
+                });
+
+            parent.spawn(
+                HanTextStyle::default()
+                    .with_color(TEXT_MUTED)
+                    .with_font_size(FONT_SUB)
+                    .text(GAME_SHORTCUTS_TEXT),
+            );
         });
 }
 
@@ -32,14 +93,13 @@ fn place_north_line(parent: &mut ChildSpawnerCommands) {
     parent
         .spawn(Node {
             width: percent(100.0),
-            height: percent(30.0),
+            height: percent(32.0),
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
-            flex_direction: FlexDirection::Column,
             ..default()
         })
         .with_children(|parent| {
-            spawn_player(parent, MEDIUM_PURPLE, FlexDirection::Column, MatchState::NorthTurn, true);
+            spawn_player(parent, FlexDirection::Column, MatchState::NorthTurn, true);
         });
 }
 
@@ -48,26 +108,25 @@ fn place_center_line(parent: &mut ChildSpawnerCommands, player_count: &MatchPlay
     parent
         .spawn(Node {
             width: percent(100.0),
-            height: percent(40.0),
+            height: percent(36.0),
             align_items: AlignItems::Center,
-            margin: UiRect::all(px(10.0)),
             justify_content: JustifyContent::Center,
             ..default()
         })
         .with_children(|parent| {
             // 西方玩家：只有在3个对手时才显示
             let has_west = matches!(player_count, MatchPlayerCount::Three);
-            spawn_player(parent, GREEN_YELLOW, FlexDirection::ColumnReverse, MatchState::WestTurn, has_west);
+            spawn_player(parent, FlexDirection::Column, MatchState::WestTurn, has_west);
 
             setup_deck_stage(parent);
 
             // 东方玩家：在2个或3个对手时显示
             let has_east = matches!(player_count, MatchPlayerCount::Two | MatchPlayerCount::Three);
-            spawn_player(parent, PINK, FlexDirection::ColumnReverse, MatchState::EastTurn, has_east);
+            spawn_player(parent, FlexDirection::Column, MatchState::EastTurn, has_east);
         });
 }
 
-// 中间拍桌，未发的和已弃的
+// 中间牌桌：未发的和已弃的
 fn setup_deck_stage(parent: &mut ChildSpawnerCommands) {
     parent
         .spawn((
@@ -77,54 +136,55 @@ fn setup_deck_stage(parent: &mut ChildSpawnerCommands) {
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
-                margin: UiRect::all(px(10.0)),
+                row_gap: px(12.0),
+                border_radius: BorderRadius::all(px(SEAT_RADIUS)),
                 ..default()
             },
-            BackgroundColor(Color::Srgba(WHITE)),
+            BackgroundColor(PANEL_SEAT),
         ))
         .with_children(|parent| {
-            parent
-                .spawn((
-                    Node {
-                        width: percent(90.0),
-                        height: percent(36.0),
-                        align_items: AlignItems::Center,
-                        justify_content: JustifyContent::Center,
-                        margin: UiRect::all(px(12.0)),
-                        ..default()
-                    },
-                    BackgroundColor(Color::Srgba(LIGHT_SEA_GREEN)),
-                ))
-                .with_children(|parent| {
-                    parent.spawn((
-                        HanTextStyle::default().with_color(Color::BLACK).with_font_size(48.0).text(POKER_DECK_AVAILABLE_TEXT),
-                        DeckArea::AVAIL,
-                    ));
-                });
+            spawn_deck_box(parent, POKER_DECK_AVAILABLE_TEXT, 150.0, 62.0, DeckArea::AVAIL);
+            spawn_deck_box(parent, POKER_USED_TEXT, 130.0, 52.0, DeckArea::USED);
 
-            parent
-                .spawn((
-                    Node {
-                        width: percent(70.0),
-                        height: percent(36.0),
-                        align_items: AlignItems::Center,
-                        justify_content: JustifyContent::Center,
-                        margin: UiRect::all(px(12.0)),
-                        ..default()
-                    },
-                    BackgroundColor(Color::Srgba(LIGHT_SKY_BLUE)),
-                ))
-                .with_children(|parent| {
-                    parent.spawn((
-                        HanTextStyle::default().with_color(Color::BLACK).with_font_size(26.0).text(POKER_USED_TEXT),
-                        DeckArea::USED,
-                    ));
-                });
-
-            // 结算结果：每轮结束后由 match_ended 写入
+            // 结算结果：每轮结束后由 match_ended 写入（P1 改为弹层）
             parent.spawn((
-                HanTextStyle::default().with_color(Color::BLACK).with_font_size(16.0).text(BLANK_STRING),
+                HanTextStyle::default().with_color(TEXT_ON_DARK).with_font_size(FONT_BODY).text(BLANK_STRING),
                 MatchResultShown,
+            ));
+        });
+}
+
+/// 牌堆/弃牌堆：标签 `sub 16` 与数字 `h1 28` 拆成两个节点
+fn spawn_deck_box(parent: &mut ChildSpawnerCommands, label: &str, width: f32, height: f32, area: DeckArea) {
+    parent
+        .spawn((
+            Node {
+                width: px(width),
+                height: px(height),
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                column_gap: px(8.0),
+                border: UiRect::all(px(1.0)),
+                border_radius: BorderRadius::all(px(CARD_RADIUS)),
+                ..default()
+            },
+            BorderColor::all(BORDER_ON_CARD),
+            BackgroundColor(CARD_FACE),
+        ))
+        .with_children(|parent| {
+            parent.spawn(
+                HanTextStyle::default()
+                    .with_color(TEXT_ON_LIGHT)
+                    .with_font_size(FONT_SUB)
+                    .text(label),
+            );
+            parent.spawn((
+                HanTextStyle::default()
+                    .with_color(TEXT_ON_LIGHT)
+                    .with_font_size(FONT_H1)
+                    .text(BLANK_STRING),
+                area,
             ));
         });
 }
@@ -133,79 +193,179 @@ fn place_south_line(parent: &mut ChildSpawnerCommands) {
     parent
         .spawn(Node {
             width: percent(100.0),
-            height: percent(30.0),
+            height: percent(32.0),
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
             ..default()
         })
         .with_children(|parent| {
-            let style = HanTextStyle::default().with_color(Color::BLACK).with_font_size(26.0);
-            spawn_game_button(
-                parent,
-                FlexDirection::RowReverse,
-                &style,
-                RENEW_GAME_BUTTON_TEXT,
-                ButtonOnGamePage::RenewGameButton,
-                28.0,
-            );
-
-            spawn_player(parent, LIGHT_CORAL, FlexDirection::ColumnReverse, MatchState::DealingSouth, true);
-
-            parent
-                .spawn(Node {
-                    width: percent(32.0),
-                    height: percent(100.0),
-                    flex_direction: FlexDirection::ColumnReverse,
-                    margin: UiRect::all(px(8.0)),
-                    ..default()
-                })
-                .with_children(|parent| {
-                    spawn_game_button(parent, FlexDirection::Row, &style, DEAL_POKER_BUTTON_TEXT, ButtonOnGamePage::DealPokerButton, 100.0);
-                    spawn_game_button(parent, FlexDirection::Row, &style, STOP_DEALING_BUTTON_TEXT, ButtonOnGamePage::StopDealingButton, 100.0);
-                });
+            spawn_player(parent, FlexDirection::Column, MatchState::DealingSouth, true);
         });
 }
 
-fn spawn_player(
-    parent: &mut ChildSpawnerCommands,
-    bg_color: Srgba,
-    flex_direction: FlexDirection,
-    turn: MatchState,
-    has_content: bool,
-) {
-    let side_position = turn == MatchState::EastTurn || turn == MatchState::WestTurn;
+fn spawn_player(parent: &mut ChildSpawnerCommands, flex_direction: FlexDirection, turn: MatchState, has_content: bool) {
+    let side_position = matches!(turn, MatchState::EastTurn | MatchState::WestTurn);
+    let card_w = if side_position { CARD_W_EW } else { CARD_W_NS };
+    let card_h = if side_position { CARD_H_EW } else { CARD_H_NS };
+
     parent
         .spawn((
             Node {
                 width: percent(if side_position { 30.0 } else { 40.0 }),
                 height: percent(100.0),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
                 flex_direction,
+                align_items: AlignItems::Stretch,
+                padding: UiRect::all(px(SEAT_PADDING)),
+                border: UiRect::all(px(1.0)),
+                border_radius: BorderRadius::all(px(SEAT_RADIUS)),
                 ..default()
             },
-            BackgroundColor(Color::Srgba(bg_color)),
+            BorderColor::all(if has_content { Color::NONE } else { BORDER_ON_DARK }),
+            BackgroundColor(PANEL_SEAT),
+            SeatPanel(turn),
         ))
         .with_children(|parent| {
-            let style = HanTextStyle::default().with_color(Color::BLACK).with_font_size(20.0);
-            if has_content {
-                // 庄家就是玩家自己（南家），界面上要标出来
-                let dealer_tag = if turn == MatchState::DealingSouth { "（庄家）" } else { "" };
-                parent.spawn(
-                    style
-                        .clone()
-                        .text(format!("{}{}{}", PLAYER_PLOT_TEXT, generate_player_name(&turn), dealer_tag)),
-                );
-                // 豆子数值由 `SeatBeans` 资源驱动，这里只写初始值；
-                // 结算后 `show_seat_beans` 会刷新这张文本
-                parent.spawn((
-                    style.clone().text(format!("{}{}", PLAYER_BEANS_TEXT, INITIAL_BEANS)),
-                    PlayerCoinShown(turn),
-                ));
-                spawn_cards(parent, &turn);
-            } else {
-                parent.spawn(style.text("Nobody"));
-            }
+            // 固定信息行 28px
+            parent
+                .spawn(Node {
+                    height: px(SEAT_INFO_ROW_HEIGHT),
+                    flex_direction: FlexDirection::Row,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..default()
+                })
+                .with_children(|parent| {
+                    if has_content {
+                        let dealer_tag = if turn == MatchState::DealingSouth { "（庄）" } else { "" };
+                        parent.spawn(
+                            HanTextStyle::default()
+                                .with_color(TEXT_ON_DARK)
+                                .with_font_size(FONT_BODY)
+                                .text(format!("{}{}{}", PLAYER_PLOT_TEXT, generate_player_name(&turn), dealer_tag)),
+                        );
+                        // 状态徽章（行动中 / 爆 / 停）：由 `update_seat_status` 按局势切换
+                        parent.spawn((
+                            Node {
+                                border_radius: BorderRadius::all(px(4.0)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::NONE),
+                            HanTextStyle::default()
+                                .with_color(TEXT_ON_LIGHT)
+                                .with_font_size(FONT_SUB)
+                                .text(BLANK_STRING),
+                            SeatBadgeRow(turn),
+                        ));
+                        // 豆子数值由 `SeatBeans` 资源驱动，这里只写初始值；
+                        // 结算后 `show_seat_beans` 会刷新这张文本
+                        parent.spawn((
+                            HanTextStyle::default()
+                                .with_color(TEXT_MUTED)
+                                .with_font_size(FONT_SUB)
+                                .text(format!("{}{}", PLAYER_BEANS_TEXT, INITIAL_BEANS)),
+                            PlayerCoinShown(turn),
+                        ));
+                    }
+                });
+
+            // 卡区 flex_grow：5 个卡槽
+            parent
+                .spawn(Node {
+                    flex_grow: 1.0,
+                    flex_direction: FlexDirection::Row,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    column_gap: px(CARD_GAP),
+                    ..default()
+                })
+                .with_children(|parent| {
+                    // 不存在的座位（F9）：保留低对比空框，不渲染卡槽内容
+                    if has_content {
+                        for idx in 1..=5u8 {
+                            spawn_card_slot(parent, turn, idx, card_w, card_h);
+                        }
+                    }
+                });
+
+            // 固定点数行 30px
+            parent
+                .spawn(Node {
+                    height: px(SEAT_POINT_ROW_HEIGHT),
+                    flex_direction: FlexDirection::Row,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    column_gap: px(4.0),
+                    ..default()
+                })
+                .with_children(|parent| {
+                    if has_content {
+                        parent.spawn(
+                            HanTextStyle::default()
+                                .with_color(TEXT_MUTED)
+                                .with_font_size(FONT_SUB)
+                                .text(TOTAL_POINT_TEXT),
+                        );
+                        parent.spawn((
+                            HanTextStyle::default()
+                                .with_color(TEXT_ON_DARK)
+                                .with_font_size(FONT_BODY)
+                                .text(BLANK_STRING),
+                            PlayerPointShown(turn),
+                        ));
+                    }
+                });
+        });
+}
+
+fn spawn_card_slot(parent: &mut ChildSpawnerCommands, turn: MatchState, idx: u8, card_w: f32, card_h: f32) {
+    parent
+        .spawn((
+            Node {
+                width: px(card_w),
+                height: px(card_h),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                row_gap: px(4.0),
+                border: UiRect::all(px(1.0)),
+                border_radius: BorderRadius::all(px(CARD_RADIUS)),
+                ..default()
+            },
+            BorderColor::all(BORDER_ON_DARK),
+            BackgroundColor(Color::NONE),
+            UiTransform::IDENTITY,
+            CardSlotFrame(turn, idx),
+        ))
+        .with_children(|parent| {
+            // P2 图片牌面 / 卡背：默认透明，发牌时按 CardImageAssets 写入
+            parent.spawn((
+                ImageNode {
+                    image_mode: NodeImageMode::Stretch,
+                    ..default()
+                },
+                Node {
+                    width: percent(100.0),
+                    height: percent(100.0),
+                    ..default()
+                },
+                CardSlotImage(turn, idx),
+            ));
+            parent.spawn((
+                HanTextStyle::default()
+                    .with_color(TEXT_MUTED)
+                    .with_font_size(FONT_SUB)
+                    .text(POKER_EMPTY_SLOT_TEXT),
+                PokerCardTypeSlotWithIndex(idx),
+                SinglePokerAreaSlot(turn),
+            ));
+            parent.spawn((
+                HanTextStyle::default()
+                    .with_color(TEXT_ON_LIGHT)
+                    .with_font_size(FONT_H1)
+                    .text(BLANK_STRING),
+                PokerCardRankSlotWithIndex(idx),
+                SinglePokerAreaSlot(turn),
+            ));
         });
 }
 
@@ -221,89 +381,37 @@ fn generate_player_name(turn: &MatchState) -> String {
 
 fn spawn_game_button(
     parent: &mut ChildSpawnerCommands,
-    flex_direction: FlexDirection,
-    style: &HanTextStyle,
     text: &str,
-    button_on_game_page: ButtonOnGamePage,
-    width_pct: f32,
+    width: f32,
+    tag: ButtonOnGamePage,
+    kind: ThemeButtonKind,
 ) {
-    parent
-        .spawn(Node { width: percent(width_pct), flex_direction, margin: UiRect::all(px(8.0)), ..default() })
-        .with_children(|parent| {
-            parent
-                .spawn(Node { height: percent(100.0), flex_direction: FlexDirection::ColumnReverse, ..default() })
-                .with_children(|parent| {
-                    parent
-                        .spawn((
-                            Button,
-                            Hovered::default(),
-                            Node::default(),
-                            BackgroundColor(Color::NONE),
-                            ButtonColors::new(
-                                Color::NONE,
-                                Color::Srgba(LIGHT_SEA_GREEN),
-                                Color::Srgba(DARK_SEA_GREEN),
-                            ),
-                            button_on_game_page,
-                        ))
-                        .with_children(|parent| {
-                            parent.spawn(style.text(text));
-                        });
-                });
-        });
-}
-
-fn spawn_cards(parent: &mut ChildSpawnerCommands, turn: &MatchState) {
-    let style = HanTextStyle::default().with_color(Color::BLACK).with_font_size(26.0);
+    let colors = button_colors(kind);
     parent
         .spawn((
-            Node { width: percent(80.0), height: percent(50.0), ..default() },
-            BackgroundColor(Color::Srgba(WHITE)),
+            Button,
+            Hovered::default(),
+            Node {
+                width: px(width),
+                height: px(BUTTON_HEIGHT),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                border: UiRect::all(px(1.0)),
+                border_radius: BorderRadius::all(px(BUTTON_RADIUS)),
+                ..default()
+            },
+            BorderColor::all(if kind == ThemeButtonKind::Secondary { BORDER_ON_DARK } else { Color::NONE }),
+            BackgroundColor(colors.normal),
+            colors,
+            kind,
+            tag,
         ))
         .with_children(|parent| {
-            for idx in 1..=5u8 {
-                parent
-                    .spawn((
-                        Node {
-                            width: percent(20.0),
-                            margin: UiRect::all(percent(4.0)),
-                            flex_direction: FlexDirection::Column,
-                            border: UiRect::all(px(1.0)),
-                            ..default()
-                        },
-                        BorderColor::all(Color::Srgba(BLACK)),
-                        BackgroundColor(Color::Srgba(DARK_OLIVEGREEN)),
-                    ))
-                    .with_children(|parent| {
-                        parent
-                            .spawn(Node::default())
-                            .with_children(|parent| {
-                                parent.spawn((
-                                    style.text(POKER_EMPTY_SLOT_TEXT),
-                                    PokerCardTypeSlotWithIndex(idx),
-                                    SinglePokerAreaSlot(*turn),
-                                ));
-                                parent.spawn((
-                                    style.text(BLANK_STRING),
-                                    PokerCardRankSlotWithIndex(idx),
-                                    SinglePokerAreaSlot(*turn),
-                                ));
-                            });
-                    });
-            }
-        });
-    parent
-        .spawn((
-            Node { width: percent(80.0), height: percent(30.0), align_items: AlignItems::Center, ..default() },
-            BackgroundColor(Color::Srgba(LIGHT_CYAN)),
-        ))
-        .with_children(|parent| {
-            parent
-                .spawn(Node { width: percent(60.0), margin: UiRect::horizontal(percent(25.0)), ..default() })
-                .with_children(|parent| {
-                    let style = style.clone().with_font_size(30.0);
-                    parent.spawn(style.text(TOTAL_POINT_TEXT));
-                    parent.spawn((style.text(BLANK_STRING), PlayerPointShown(*turn)));
-                });
+            parent.spawn(
+                HanTextStyle::default()
+                    .with_color(button_text_color(kind, false))
+                    .with_font_size(FONT_BODY)
+                    .text(text),
+            );
         });
 }

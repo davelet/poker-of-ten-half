@@ -158,6 +158,7 @@ pub struct PlayerPointShown(pub MatchState);
 /// 这个标记同时表示两种情况，二者对轮转的效果相同：
 /// 1. 该座位本局不存在（1/2 个对手时东、西不参与）；
 /// 2. 该座位本轮已经停牌（主动停牌、爆点、拿满 5 张）。
+///
 /// 生命周期：由 `clear_round_records` 在进入对局/按 R 重开时整体清理重建。
 #[derive(Component, Debug, Clone, Copy)]
 pub struct SkipTurn(pub MatchState);

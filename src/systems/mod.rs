@@ -5,9 +5,12 @@ mod splash;
 mod menu;
 mod game;
 mod exit;
+mod ui_anim;
+mod ui_modal;
+mod sound;
 
 pub mod prelude {
-    pub use super::{despawn_screen, game::*, menu::*, setup::*, splash::*};
+    pub use super::{despawn_screen, game::*, menu::*, setup::*, sound::*, splash::*, ui_anim::*, ui_modal::*};
 }
 
 pub fn despawn_screen<T: Component>(to_despawn: Query<Entity, With<T>>, mut commands: Commands) {

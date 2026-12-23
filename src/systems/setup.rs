@@ -11,7 +11,7 @@ pub fn create_deck(mut commands: Commands) {
     let suits_arr = [PokerSuiteEnum::Club, PokerSuiteEnum::Diamond, PokerSuiteEnum::Heart, PokerSuiteEnum::Spade];
     for suite in suits_arr {
         for rank in 1..=13 {
-            commands.spawn((PokerCard::new(rank, suite.clone()), PokerCardStatus::OnDeck));
+            commands.spawn((PokerCard::new(rank, suite), PokerCardStatus::OnDeck));
         }
     }
     commands.spawn((PokerCard::joker(true), PokerCardStatus::OnDeck));

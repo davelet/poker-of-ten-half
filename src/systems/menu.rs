@@ -1,9 +1,12 @@
 use bevy::picking::hover::Hovered;
 use bevy::ui::Pressed;
 use bevy::ui_widgets::Button;
-use bevy::{color::palettes::css::*, prelude::*};
+use bevy::prelude::*;
 
-use crate::{components::prelude::*, constants::*, resources::prelude::*, AppState};
+use crate::{
+    components::prelude::*, constants::*, resources::prelude::*,
+    systems::ui_anim::start_hover_tween, theme::*, AppState,
+};
 
 pub fn show_menu(mut commands: Commands, player_count: Res<MatchPlayerCount>) {
     commands
@@ -16,86 +19,53 @@ pub fn show_menu(mut commands: Commands, player_count: Res<MatchPlayerCount>) {
                 flex_direction: FlexDirection::Column,
                 ..default()
             },
+            BackgroundColor(PANEL),
             OnMenuScreen,
         ))
         .with_children(|parent| {
-            place_title(parent);
-
             place_image(parent);
-
-            place_buttons(parent, &player_count);
+            place_title(parent);
+            place_stepper(parent, &player_count);
+            place_buttons(parent);
+            place_shortcuts(parent);
         });
 }
 
-/// 菜单里的一颗按钮：统一的尺寸、三态配色与标签组件。
+/// 菜单里的一颗按钮：统一尺寸、三态配色、圆角/描边与文字颜色联动。
 fn spawn_menu_button(
     parent: &mut ChildSpawnerCommands,
     label: impl Into<String>,
+    width: f32,
+    height: f32,
     font_size: f32,
+    kind: ThemeButtonKind,
     tag: ButtonOnMenuPage,
-    colors: ButtonColors,
     margin: UiRect,
 ) {
-    let style = HanTextStyle::default().with_color(TEXT_COLOR).with_font_size(font_size);
+    let colors = button_colors(kind);
+    let text_color = button_text_color(kind, false);
     parent
         .spawn((
             Button,
             Hovered::default(),
             Node {
-                width: px(220.0),
-                flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::Center,
+                width: px(width),
+                height: px(height),
                 align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
                 margin,
+                border: UiRect::all(px(1.0)),
+                border_radius: BorderRadius::all(px(BUTTON_RADIUS)),
                 ..default()
             },
+            BorderColor::all(if kind == ThemeButtonKind::Secondary { BORDER_ON_DARK } else { Color::NONE }),
             BackgroundColor(colors.normal),
             colors,
+            kind,
             tag,
         ))
         .with_children(|parent| {
-            parent.spawn(style.text(label));
-        });
-}
-
-fn place_buttons(parent: &mut ChildSpawnerCommands, player_count: &MatchPlayerCount) {
-    parent
-        .spawn(Node {
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            margin: UiRect::all(px(12.0)),
-            ..default()
-        })
-        .with_children(|p| {
-            // 第一行：玩家数量选择
-            spawn_menu_button(
-                p,
-                format!("对手数量: {}(P)", player_count.count()),
-                26.0,
-                ButtonOnMenuPage::PlayerCountButton,
-                ButtonColors::new(Color::Srgba(DARK_GREY), START_BUTTON_HOVER_COLOR.0, Color::Srgba(DARK_GREY)),
-                UiRect::bottom(px(12.0)),
-            );
-
-            // 第二行：开始游戏
-            spawn_menu_button(
-                p,
-                START_BUTTON_TEXT,
-                34.0,
-                ButtonOnMenuPage::StartGameButton,
-                ButtonColors::new(START_BUTTON_NORMAL_COLOR.0, START_BUTTON_HOVER_COLOR.0, START_BUTTON_HOVER_COLOR.0),
-                UiRect::default(),
-            );
-
-            // 第三行：退出程序
-            spawn_menu_button(
-                p,
-                EXIT_BUTTON_TEXT,
-                34.0,
-                ButtonOnMenuPage::ExitGameButton,
-                ButtonColors::new(Color::NONE, Color::Srgba(DARK_GREY), Color::Srgba(DARK_GREY)),
-                UiRect::top(px(12.0)),
-            );
+            parent.spawn(HanTextStyle::default().with_color(text_color).with_font_size(font_size).text(label));
         });
 }
 
@@ -104,31 +74,114 @@ fn place_image(parent: &mut ChildSpawnerCommands) {
 }
 
 fn place_title(parent: &mut ChildSpawnerCommands) {
-    let style = HanTextStyle::default().with_color(TEXT_COLOR).with_font_size(64.0);
+    let style = HanTextStyle::default().with_color(TEXT_ON_DARK).with_font_size(FONT_DISPLAY);
+    parent.spawn((style.text(MENU_TITLE), Node { margin: UiRect::vertical(px(20.0)), ..default() }));
+}
+
+/// 对手数量 stepper：`[−] 1 个对手 [+]`
+fn place_stepper(parent: &mut ChildSpawnerCommands, player_count: &MatchPlayerCount) {
     parent
-        .spawn((Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() }, BackgroundColor(Color::Srgba(DARK_GREEN))))
-        .with_children(|parent| {
-            parent.spawn((style.text(MENU_TITLE), Node { margin: UiRect::all(px(12.0)), ..default() }));
+        .spawn(Node {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            margin: UiRect::bottom(px(24.0)),
+            ..default()
+        })
+        .with_children(|p| {
+            spawn_menu_button(
+                p,
+                "−",
+                44.0,
+                BUTTON_HEIGHT,
+                FONT_H1,
+                ThemeButtonKind::Secondary,
+                ButtonOnMenuPage::PrevOpponentCountButton,
+                UiRect::default(),
+            );
+            p.spawn((
+                HanTextStyle::default()
+                    .with_color(TEXT_ON_DARK)
+                    .with_font_size(FONT_H1)
+                    .text(format!("{} 个对手", player_count.count())),
+                Node {
+                    width: px(180.0),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+                OpponentCountLabel,
+            ));
+            spawn_menu_button(
+                p,
+                "+",
+                44.0,
+                BUTTON_HEIGHT,
+                FONT_H1,
+                ThemeButtonKind::Secondary,
+                ButtonOnMenuPage::NextOpponentCountButton,
+                UiRect::default(),
+            );
         });
 }
 
-/// 鼠标点击菜单按钮 → 产出 `GameCommand`
+fn place_buttons(parent: &mut ChildSpawnerCommands) {
+    spawn_menu_button(
+        parent,
+        START_BUTTON_TEXT,
+        260.0,
+        48.0,
+        FONT_BODY,
+        ThemeButtonKind::Primary,
+        ButtonOnMenuPage::StartGameButton,
+        UiRect::default(),
+    );
+    spawn_menu_button(
+        parent,
+        EXIT_BUTTON_TEXT,
+        BUTTON_WIDTH,
+        BUTTON_HEIGHT,
+        FONT_BODY,
+        ThemeButtonKind::Secondary,
+        ButtonOnMenuPage::ExitGameButton,
+        UiRect::top(px(16.0)),
+    );
+}
+
+fn place_shortcuts(parent: &mut ChildSpawnerCommands) {
+    let style = HanTextStyle::default().with_color(TEXT_MUTED).with_font_size(FONT_SUB);
+    parent.spawn((style.text(MENU_SHORTCUTS_TEXT), Node { margin: UiRect::top(px(24.0)), ..default() }));
+}
+
+/// 鼠标点击菜单按钮 → 产出 `GameCommand`（退出确认弹层开启时屏蔽底层按钮）
 pub fn menu_button_clicks(
     query: Query<(&ButtonOnMenuPage, &Pressed), Added<Pressed>>,
+    modal: Res<UiModalOpen>,
     mut commands_writer: MessageWriter<GameCommand>,
 ) {
+    if modal.is_open() {
+        return;
+    }
     for (btn_tag, _pressed) in &query {
         let command = match btn_tag {
             ButtonOnMenuPage::StartGameButton => GameCommand::StartGame,
             ButtonOnMenuPage::ExitGameButton => GameCommand::ExitApp,
-            ButtonOnMenuPage::PlayerCountButton => GameCommand::NextOpponentCount,
+            ButtonOnMenuPage::PrevOpponentCountButton => GameCommand::StepOpponentCount(-1),
+            ButtonOnMenuPage::NextOpponentCountButton => GameCommand::StepOpponentCount(1),
         };
         commands_writer.write(command);
     }
 }
 
-/// 菜单里的键盘快捷键：C 开局 / P 换对手数 / Q 退出
-pub fn menu_key_input(keyboard_input: Res<ButtonInput<KeyCode>>, mut commands_writer: MessageWriter<GameCommand>) {
+/// 菜单里的键盘快捷键：C 开局 / P 换对手数 / Q 退出（弹层开启时屏蔽）
+pub fn menu_key_input(
+    keyboard_input: Res<ButtonInput<KeyCode>>,
+    modal: Res<UiModalOpen>,
+    mut commands_writer: MessageWriter<GameCommand>,
+) {
+    if modal.is_open() {
+        return;
+    }
     if keyboard_input.just_pressed(KeyCode::KeyC) {
         commands_writer.write(GameCommand::StartGame);
     }
@@ -144,14 +197,20 @@ pub fn menu_key_input(keyboard_input: Res<ButtonInput<KeyCode>>, mut commands_wr
 pub fn handle_menu_command(
     mut commands_reader: MessageReader<GameCommand>,
     mut app_state: ResMut<NextState<AppState>>,
-    mut app_exit_events: MessageWriter<AppExit>,
+    mut modal: ResMut<UiModalOpen>,
     mut player_count: ResMut<MatchPlayerCount>,
 ) {
     for command in commands_reader.read() {
         match command {
-            GameCommand::StartGame => app_state.set(AppState::Game),
+            GameCommand::StartGame => {
+                if *modal != UiModalOpen::ExitConfirm {
+                    app_state.set(AppState::Game);
+                }
+            },
             GameCommand::ExitApp => {
-                app_exit_events.write(AppExit::Success);
+                if *modal == UiModalOpen::None {
+                    *modal = UiModalOpen::ExitConfirm;
+                }
             },
             GameCommand::NextOpponentCount => {
                 *player_count = match *player_count {
@@ -160,17 +219,36 @@ pub fn handle_menu_command(
                     MatchPlayerCount::Three => MatchPlayerCount::One,
                 };
             },
+            GameCommand::StepOpponentCount(step) => {
+                let current = player_count.count() as i8;
+                let next = (current + step).clamp(1, 3) as u8;
+                *player_count = match next {
+                    1 => MatchPlayerCount::One,
+                    2 => MatchPlayerCount::Two,
+                    _ => MatchPlayerCount::Three,
+                };
+            },
             // 其余命令只在游戏内生效
             _ => {},
         }
     }
 }
 
-/// 按钮三态配色（菜单与游戏共用）
+/// 按钮三态配色与文字颜色联动（菜单与游戏共用）；F11：背景色 120ms 插值
 pub fn update_button_colors(
-    mut query: Query<(&ButtonColors, &mut BackgroundColor, Option<&Hovered>, Option<&Pressed>)>,
+    mut commands: Commands,
+    mut query: Query<(
+        Entity,
+        &ButtonColors,
+        &mut BackgroundColor,
+        Option<&UiTween>,
+        Option<&Hovered>,
+        Option<&Pressed>,
+    )>,
+    themed_query: Query<(&ThemeButtonKind, Option<&Hovered>, Option<&Pressed>, &Children)>,
+    mut text_colors: Query<&mut TextColor>,
 ) {
-    for (colors, mut background, hovered, pressed) in &mut query {
+    for (entity, colors, background, tween, hovered, pressed) in &mut query {
         // Hovered 是常驻组件、值随指针变化；Pressed 只在按住期间存在
         let is_hovered = hovered.map(|h| h.get()).unwrap_or(false);
         let target = if pressed.is_some() {
@@ -180,26 +258,35 @@ pub fn update_button_colors(
         } else {
             colors.normal
         };
-        if background.0 != target {
-            background.0 = target;
+        let already_tweening = tween.is_some_and(|t| {
+            matches!(t.kind, crate::components::prelude::TweenKind::BackgroundColor { to, .. } if to == target)
+        });
+        if background.0 != target && !already_tweening {
+            start_hover_tween(&mut commands, entity, background.0, target);
+        }
+    }
+
+    for (kind, hovered, pressed, children) in &themed_query {
+        let active = pressed.is_some() || hovered.map(|h| h.get()).unwrap_or(false);
+        let target = button_text_color(*kind, active);
+        for child in children {
+            if let Ok(mut color) = text_colors.get_mut(*child) {
+                if color.0 != target {
+                    color.0 = target;
+                }
+            }
         }
     }
 }
 
+/// 对手数量变化时刷新 stepper 中间的数值文本
 pub fn update_player_count_display(
     player_count: Res<MatchPlayerCount>,
-    mut text_query: Query<&mut Text>,
-    button_query: Query<(&Children, &ButtonOnMenuPage)>,
+    mut label_query: Query<&mut Text, With<OpponentCountLabel>>,
 ) {
     if player_count.is_changed() {
-        for (children, button_tag) in button_query.iter() {
-            if matches!(button_tag, ButtonOnMenuPage::PlayerCountButton) {
-                for child in children {
-                    if let Ok(mut text) = text_query.get_mut(*child) {
-                        **text = format!("对手数量: {}(P)", player_count.count());
-                    }
-                }
-            }
+        for mut text in &mut label_query {
+            **text = format!("{} 个对手", player_count.count());
         }
     }
 }

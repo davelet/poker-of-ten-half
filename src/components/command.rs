@@ -19,8 +19,10 @@ pub enum GameCommand {
     BackToMenu,
     /// 退出程序（Q）
     ExitApp,
-    /// 切换对手数量（菜单里的 P）
+    /// 切换对手数量（菜单里的 P，循环 1→2→3→1）
     NextOpponentCount,
+    /// stepper 按步长调整对手数量（-1 / +1，边界内生效）
+    StepOpponentCount(i8),
 }
 
 /// 按钮三种状态的配色，交给统一的 `update_button_colors` 渲染。

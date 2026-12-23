@@ -12,7 +12,9 @@
 //! - 点数相同，牌多的人赢（5 张牌优先）；
 //! - 点数、牌数都相同，庄家赢；都不是庄家则率先到达这个点数的人赢。
 
-use crate::components::prelude::{PokerCard, PokerReducedPoint, SeatScore};
+use crate::components::prelude::{PokerCard, SeatScore};
+#[cfg(test)]
+use crate::components::prelude::PokerReducedPoint;
 use crate::MatchState;
 
 /// 点数比较方向。
@@ -159,11 +161,13 @@ pub fn hand_point(cards: &[&PokerCard]) -> f32 {
 }
 
 /// 手牌里是否含半点牌（10、J、Q、K 与大小王）。
+#[cfg(test)]
 pub fn hand_has_half_point(cards: &[&PokerCard]) -> bool {
     cards.iter().any(|c| c.point.point_type == PokerReducedPoint::HalfPoint)
 }
 
 /// 累计一组点数的总点数
+#[cfg(test)]
 pub fn sum_points(points: &[PokerReducedPoint]) -> f32 {
     points.iter().map(|p| p.point()).sum()
 }

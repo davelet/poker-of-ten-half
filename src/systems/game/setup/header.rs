@@ -1,68 +1,153 @@
 use bevy::picking::hover::Hovered;
 use bevy::ui_widgets::Button;
-use bevy::{color::palettes::css::*, prelude::*};
+use bevy::prelude::*;
 
-use crate::{components::prelude::*, constants::*, resources::prelude::MatchPlayerCount, HanTextStyle};
+use crate::{components::prelude::*, constants::*, resources::prelude::MatchPlayerCount, theme::*, HanTextStyle};
 
 pub fn place_header(parent: &mut ChildSpawnerCommands, player_count: &MatchPlayerCount) {
-    let style = HanTextStyle::default().with_color(Color::Srgba(BLACK)).with_font_size(30.0);
     parent
         .spawn((
-            Node { align_items: AlignItems::Center, width: percent(100.0), ..default() },
-            BackgroundColor(Color::Srgba(DARK_ORANGE)),
+            Node {
+                width: percent(100.0),
+                height: px(HEADER_HEIGHT),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::SpaceBetween,
+                padding: UiRect::horizontal(px(12.0)),
+                ..default()
+            },
+            BackgroundColor(PANEL),
         ))
         .with_children(|parent| {
-            spawn_header_button(
-                parent,
-                RETURN_TO_MENU_BUTTON_TEXT,
-                &style,
-                ButtonOnGamePage::BackMenuButton,
-                ButtonColors::new(Color::Srgba(LIGHT_BLUE), Color::Srgba(DARK_BLUE), Color::Srgba(DARK_BLUE)),
-            );
-
             parent
-                .spawn((
-                    Node { width: percent(60.0), align_items: AlignItems::Center, flex_direction: FlexDirection::Column, ..default() },
-                    BackgroundColor(Color::Srgba(YELLOW)),
-                ))
+                .spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    align_items: AlignItems::Center,
+                    column_gap: px(8.0),
+                    ..default()
+                })
                 .with_children(|parent| {
-                    // 庄家就是玩家自己（南家），明确告诉玩家他享有平局判胜的优势
-                    parent.spawn(style.text(format!("{} · 你是庄家，平局算你赢", player_count.as_str())));
+                    spawn_header_button(parent, RETURN_TO_MENU_BUTTON_TEXT, ButtonOnGamePage::BackMenuButton);
+                    spawn_header_button(parent, RENEW_GAME_BUTTON_TEXT, ButtonOnGamePage::RenewGameButton);
                 });
 
-            spawn_header_button(
-                parent,
-                EXIT_BUTTON_TEXT,
-                &style,
-                ButtonOnGamePage::ExitGameButton,
-                ButtonColors::new(Color::Srgba(LIGHT_GRAY), Color::Srgba(DARK_GREY), Color::Srgba(DARK_GREY)),
-            );
+            // 单行信息 + 金色「庄」徽章，替代原来的黄色大横条
+            parent
+                .spawn(Node {
+                    height: percent(100.0),
+                    flex_grow: 1.0,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    flex_direction: FlexDirection::Row,
+                    column_gap: px(8.0),
+                    ..default()
+                })
+                .with_children(|parent| {
+                    parent.spawn(
+                        HanTextStyle::default()
+                            .with_color(TEXT_ON_DARK)
+                            .with_font_size(FONT_BODY)
+                            .text(format!("{} ·", player_count.as_str())),
+                    );
+                    parent
+                        .spawn((
+                            Node {
+                                padding: UiRect::axes(px(8.0), px(2.0)),
+                                border_radius: BorderRadius::all(px(6.0)),
+                                ..default()
+                            },
+                            BackgroundColor(ACCENT),
+                        ))
+                        .with_children(|parent| {
+                            parent.spawn(
+                                HanTextStyle::default()
+                                    .with_color(TEXT_ON_LIGHT)
+                                    .with_font_size(FONT_SUB)
+                                    .text("庄"),
+                            );
+                        });
+                    parent.spawn(
+                        HanTextStyle::default()
+                            .with_color(TEXT_MUTED)
+                            .with_font_size(FONT_SUB)
+                            .text("平局算你赢"),
+                    );
+                });
+
+            parent
+                .spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    align_items: AlignItems::Center,
+                    column_gap: px(8.0),
+                    ..default()
+                })
+                .with_children(|parent| {
+                    spawn_volume_button(parent);
+                    spawn_header_button(parent, EXIT_BUTTON_TEXT, ButtonOnGamePage::ExitGameButton);
+                });
         });
 }
 
-fn spawn_header_button(
-    parent: &mut ChildSpawnerCommands,
-    label: &str,
-    style: &HanTextStyle,
-    tag: ButtonOnGamePage,
-    colors: ButtonColors,
-) {
+/// 音量开关（P2 音效）：点击切换 `SoundEnabled` / `GlobalVolume`
+fn spawn_volume_button(parent: &mut ChildSpawnerCommands) {
+    let kind = ThemeButtonKind::Secondary;
+    let colors = button_colors(kind);
     parent
         .spawn((
             Button,
             Hovered::default(),
             Node {
-                width: percent(20.0),
-                flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::Center,
+                width: px(100.0),
+                height: px(BUTTON_HEIGHT),
                 align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                border: UiRect::all(px(1.0)),
+                border_radius: BorderRadius::all(px(BUTTON_RADIUS)),
                 ..default()
             },
+            BorderColor::all(BORDER_ON_DARK),
             BackgroundColor(colors.normal),
             colors,
+            kind,
+            VolumeToggleButton,
+        ))
+        .with_children(|parent| {
+            parent.spawn(
+                HanTextStyle::default()
+                    .with_color(button_text_color(kind, false))
+                    .with_font_size(FONT_SUB)
+                    .text("音效：开"),
+            );
+        });
+}
+
+fn spawn_header_button(parent: &mut ChildSpawnerCommands, label: &str, tag: ButtonOnGamePage) {
+    let kind = ThemeButtonKind::Secondary;
+    let colors = button_colors(kind);
+    parent
+        .spawn((
+            Button,
+            Hovered::default(),
+            Node {
+                width: px(140.0),
+                height: px(BUTTON_HEIGHT),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                border: UiRect::all(px(1.0)),
+                border_radius: BorderRadius::all(px(BUTTON_RADIUS)),
+                ..default()
+            },
+            BorderColor::all(BORDER_ON_DARK),
+            BackgroundColor(colors.normal),
+            colors,
+            kind,
             tag,
         ))
         .with_children(|parent| {
-            parent.spawn(style.text(label));
+            parent.spawn(
+                HanTextStyle::default()
+                    .with_color(button_text_color(kind, false))
+                    .with_font_size(FONT_BODY)
+                    .text(label),
+            );
         });
 }

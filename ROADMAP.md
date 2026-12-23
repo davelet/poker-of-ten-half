@@ -31,7 +31,7 @@
 | 4 | 超过 10.5 点爆点 | README | 已修复：统一走 `rules::is_bust`（`> 10.5`，正好 10.5 不爆） | 已修复 | 阶段 1 ✅ |
 | 5 | 比较点数/牌数判定胜负 | README | 已修复：新增 `rules::seat_beats` / `rules::judge_match` 纯函数。裁决顺序为「爆点优先 → 点数大者赢 → 点数相同牌多者赢 → 点数牌数都相同庄家赢 → 都非庄家则先到者赢」；`match_ended` 负责结算并写入 `MatchOutcome`，结果文本显示在桌面上 | 已修复 | 阶段 2 ✅ |
 | 6 | 平局（点数牌数都相同）庄家胜；都爆点庄家胜 | README | 已修复：庄家固定为南家（`rules::DEALER_SEAT`），顶部标题与南家名字都标出「你是庄家，平局算你赢」；多对手时庄家需赢过每一个闲家 | 已修复 | 阶段 2 ✅ |
-| 7 | 每轮弃牌入废牌堆，继续用剩余牌 | README | 牌进 Used 后不回收；牌堆耗尽直接 `Ended` | 部分实现 | 阶段 3 |
+| 7 | 每轮弃牌入废牌堆，继续用剩余牌 | README | 已明确：牌进 Used 后不回收；牌堆耗尽用现有手牌补记成绩并结束本局，按 R 才重新洗整副（见 3.2） | 已实现 | 阶段 3 ✅ |
 | 8 | 1/2/3 个对手可选 | 菜单 UI | 已修复：座位标记改由 `setup_match_seats` 在进入对局时按当前 `MatchPlayerCount` 重建，不再依赖 Startup | 已修复 | 阶段 2 ✅ |
 | 9 | 键盘与按钮操作（C/Q/P/N/J/R/B） | 菜单/游戏 UI | 已实现 | 已实现 | 验收 |
 | 10 | 字体与图标资源加载 | `assets/` | 资源写入 `FontAssets`/`ImageAssets` 但 UI 仍用 unsafe static | 部分实现 | 阶段 4 |
@@ -39,7 +39,7 @@
 | 12 | 豆子/计分结算 | 代码有 `MatchCoin` 与 "豆子100" 文本 | 已实现：`SeatBeans` 资源 + `rules::bean_deltas` 逐对结算（庄家 vs 每个闲家各一注 10 豆），按 R 跨轮累计、新局重置 100；面板实时显示，结算文本标注变动；空壳 `MatchCoin` 已删除 | 已实现 | 阶段 2 ✅ |
 | 13 | Splash / Menu / Game / Panic 状态机 | 代码 | Panic 状态只有空 `exit_screen` | 部分实现 | 阶段 4 |
 | 14 | WASM 运行 | README | 文档称 trunk + wasm-bindgen 方案失败；复核确认**当前不可运行**：`Cargo.toml` 未直接依赖 wasm-bindgen（仅作 bevy 的传递依赖）、源码无 `greet` 导出、`index.html` 引用的 `poker-of-ten-half.js` 与 `greet()` 均不存在。注：`wasm32-unknown-unknown` target 在 GNU 工具链上**已安装**，缺的是依赖与产物 | 不可运行 | 阶段 5 |
-| 15 | 自动化测试 | 仓库现状 | 已有 15 项：`src/rules.rs` 10 项纯函数边界测试 + `systems/game/mod.rs` 5 项 ECS 回归测试（用 `MinimalPlugins` + `StatesPlugin` 驱动真实 `display_pokers`） | 部分实现 | 阶段 1 ✅ / 阶段 4 |
+| 15 | 自动化测试 | 仓库现状 | 已有 47 项：`src/rules.rs` 24 项纯函数边界测试、`systems/game/mod.rs` 11 项 ECS 回归、`systems/game/play_tests.rs` 12 项完整对局集成测试；`cargo clippy --all-targets -- -D warnings` 0 告警 | 已实现 | 阶段 1 ✅ / 阶段 4 ✅ |
 | 16 | 手牌归属建模（胜负判定的前置） | 实现前提 | 已实现：`PokerCardStatus::OnHand(MatchState)` 携带持有者，点数按玩家累计 | 已修复 | 阶段 1 ✅ |
 | 17 | 槽位遍历顺序稳定 | 隐含要求 | 已修复：改用 `rules::slot_index_for` 按序号显式定位卡槽，牌面与点数写入同一序号，不依赖查询迭代顺序 | 已修复 | 阶段 1 ✅ |
 | 18 | 弃牌堆计数与状态一致 | README | 已修复：`update_stage` 改为统计 `Used` 并按基准文案幂等重写；`match_ended` 移除提前 `break` | 已修复 | 阶段 3 ✅ |
@@ -96,8 +96,8 @@
 
 - [x] 3.1 `match_cleanup` 重置 `PokerCardStatus`、牌堆/废牌堆计数和 UI 文本；按 R 后可从干净状态再来一局
   - 说明：`DeckTable` 这个 Resource 在代码里从未被读写，本次未动它
-- [ ] 3.2 定义牌堆耗尽规则：按 README「继续用剩下的牌」保留剩余牌；耗尽时选择洗回 Used 或明确结束本局并提示
-- [ ] 3.3 验证从游戏返回菜单再进入、以及多轮连续游戏后状态一致
+- [x] 3.2 定义牌堆耗尽规则：本轮不把 Used 洗回，耗尽时用现有手牌补记成绩并结束本局，按 R 重开才重新洗整副（与 README「按 R 重新开始（整副牌重新洗过）」一致）；新增 `deck_exhaustion_ends_round_without_reshuffling_until_restart` 测试钉死该行为
+- [x] 3.3 验证从游戏返回菜单再进入、以及多轮连续游戏后状态一致：`reentering_game_from_menu_starts_a_fresh_playable_round`、`beans_accumulate_across_rounds_and_reset_on_new_game`、`restarting_with_r_clears_the_table` 三项集成测试覆盖
 - [x] 3.4 修复 `update_stage` 与 `update_deck_area` 两套计数逻辑的重复/不一致
   - `update_stage` 改为按 `DeckArea` 组件分别统计 `OnTable`/`Used` 并按基准文案幂等重写（不再依赖查询顺序拼字符串），重开时可直接重复调用
 - [x] 3.5 修复 `match_ended` 的提前 `break`：移除对 `OnTable` 的 `break`，改为遍历全部牌把 `OnHand` 一律转成 `Used`
@@ -108,10 +108,10 @@
 
 - [x] 4.1 完成资源安全重构：UI 改为读取 `FontAssets`/`ImageAssets`，移除 `HAN_FONT_OPTION`/`APP_ICON_IMAGE` 等 unsafe static，消除 `static_mut_refs` warning（Bevy 0.20 升级时一并改为 `OnceLock`，`static mut` 已清零）
   - 现状是**双写**而非「未迁移」：`splash.rs:15,21` 每次启动同时写入新 Resource 与旧 static，`resources/mod.rs:96,123` 仍读旧的 static。应删掉 static 写入侧，UI 只读 Resource
-- [ ] 4.2 清理空脚手架：`exit.rs`、`MatchPokerSuitCount`、`#[allow(dead_code)]`、未使用变量，目标 0 warning（`MatchCoin` 已随阶段 2.4 豆子落地删除）
-- [ ] 4.3 让 `PanicState` 真正置位，并把 `exit_screen` 做成可见错误页或安全退出，避免 panic 后窗口空转
-- [ ] 4.4 CI 增加 `cargo clippy -- -D warnings`；确认 Linux 下构建仍通过
-  - 注意：CI 已有 `cargo test --verbose` 步骤（`.github/workflows/rust.yml`），只是当前无测试可跑，不需要重复添加
+- [x] 4.2 清理空脚手架：删除空壳资源 `MatchPokerSuitCount`、`DeckTable`、`PanicState` 与未用常量 `STAGE_PADDING`，移除 crate 级 `#![allow(dead_code)]`，纯测试函数标 `#[cfg(test)]`；修复 `display_pokers` 的 `never_loop` 报错；`cargo clippy --all-targets -- -D warnings` 0 告警
+- [ ] 4.3 把 `exit_screen` 做成可见错误页或安全退出，避免 panic 后窗口空转（现状：`PANIC_FLAG` 在 panic hook 置位，但 Bevy 默认 system panic 会终止主循环，`OnEnter(AppState::Panic)` 实际不可达）
+- [x] 4.4 CI 增加 `cargo clippy --all-targets -- -D warnings`（`.github/workflows/rust.yml` 在 `ubuntu-latest` 上跑 build / test / clippy）
+  - 说明：Bevy 系统参数个数与 Query 元组复杂度在 `src/main.rs` 统一 `#[allow(clippy::too_many_arguments, clippy::type_complexity)]`，避免掩盖其他告警
 - [x] 4.5 补充 README：本地运行说明（含 GNU 工具链/`run-debug.bat`）、规则细节、庄家定义、操作表与技术栈（Bevy 0.20.1 / Rust 1.97.1）
   - GNU 工具链自包含（内置 `rust-lld`），无需 MSYS2/MinGW，README 不应再暗示需要装 MinGW
 
@@ -120,10 +120,10 @@
 ### 阶段 5 — 体验增强（P2，可选）
 
 - [ ] 5.1 机器人策略可配置（当前 `point > 8` 停牌写死）
-- [ ] 5.2 用真实牌面图片替换文字花色/点数显示
-- [ ] 5.3 加入发牌/弃牌动画与简单音效
-- [ ] 5.4 完善豆子下注与多局累计计分
-- [ ] 5.5 WASM 构建：已复核为当前不可运行（`Cargo.toml` 未直接依赖 wasm-bindgen、源码无 `greet` 导出、`index.html` 引用的产物不存在；`wasm32-unknown-unknown` target 已装）。二选一——补齐依赖与导出并产出 `poker-of-ten-half.js`/`.wasm`，或在 README 中明确写「暂不支持 WASM」并删除误导性的构建说明
+- [x] 5.2 用真实牌面图片替换文字花色/点数显示（见 5.6 / 界面方案 P2：55 张程序化 PNG + 卡背 + 毡面暗纹，缺资产回退文字牌面）
+- [x] 5.3 加入发牌/弃牌动画与简单音效（见 5.6 / 界面方案 P2：自写 UI 插值动画 + 3 个合成 WAV + 音量开关）
+- [x] 5.4 完善豆子下注与多局累计计分（阶段 2.4 已落地：初始 100 豆、每注 10 豆逐对结算、跨轮累计、新局重置）
+- [x] 5.5 WASM 构建：已复核为当前不可运行（`Cargo.toml` 未直接依赖 wasm-bindgen、源码无 `greet` 导出、`index.html` 引用的产物不存在；`wasm32-unknown-unknown` target 已装）。按二选一方案在 README 明确写「暂不支持 WASM」并删除误导性的构建命令
 
 **验收**：按优先级取舍，不阻塞阶段 1~4 的交付。
 
@@ -189,12 +189,15 @@
 | 2026-12-22 | 完成 Bevy 0.14.2 → 0.20.1 升级（规则层保留、UI 层重写） | `Cargo.toml`/`Cargo.lock` + 11 个源文件，新增 `src/components/command.rs` | 35/35 测试通过、0 warning；依赖链 `windows 0.58` 冲突已解 |
 | 2026-12-22 | 真实窗口冒烟 + 排版校正 | 菜单/对局截图（临时，在 `target/` 下） | 中文、hover、C/N/J、结算与牌堆计数均正常；修掉菜单溢出、按钮换行、牌堆断行 |
 | 2026-12-23 | 落地豆子结算（阶段 2.4） | `src/rules.rs`、`src/resources/mod.rs`、`src/components/game.rs`、`src/constants.rs`、`src/systems/game/mod.rs`、`src/systems/game/setup/stage.rs`、`src/plugins/mod.rs`、`src/main.rs`（经 game_plugin 初始化） | 初始 100 豆、每注 10 豆逐对结算、跨轮累计、新局重置、面板实时显示、结算文本带变动；删除空壳 `MatchCoin`；`cargo test` 43/43 全绿（新增 6 项），真实窗口冒烟通过 |
+| 2026-12-23 | 界面主题化与状态反馈（P0/P1/P2 全量，对应 5.6 / 5.2 / 5.3） | 新增 `src/theme.rs`、`src/components/ui.rs`、`src/systems/game/status.rs`、`src/systems/ui_anim.rs`、`src/systems/ui_modal.rs`、`src/systems/sound.rs` 与 `assets/cards`（55 PNG）、`assets/felt_pattern.png`、`assets/audio`（3 WAV）；改 `constants.rs`、`resources/mod.rs`、`plugins/mod.rs`、`main.rs`、`Cargo.toml`、`systems/*`、`README.md` | 启动全屏无边框、统一色板/按钮、结构化结算弹层与豆子飘字、状态徽章与对手卡背、AI 节奏延时、自写 UI 插值动画、退出确认与音效开关；规则层零改动；`cargo +stable-x86_64-pc-windows-gnu test --all-targets` 45/45 全绿、`check` 0 warning、debug 构建成功 |
+| 2026-12-23 | 修复真实节奏下「没法要牌」竞态（对应 5.6 回归） | `src/resources/mod.rs`、`src/plugins/mod.rs`、`src/systems/game/mod.rs`、`src/systems/game/play_tests.rs`、`界面与体验优化方案.md` | `TurnWait` 增加 `advance_ready` 一次性令牌，仅 `display_pokers` 展示完置位、`next_player` 进入即消费；`tick_turn_wait` 与 `next_player` 同链；新增 `real_pace_draw_displays_before_advancing` 回归测试；`cargo +stable-x86_64-pc-windows-gnu test --all-targets` 46/46 全绿、`check` 0 warning、debug 构建成功 |
+| 2026-12-23 | 收尾：代码质量、耗尽规则、文档一致（对应 3.2 / 3.3 / 4.2 / 4.4 / 5.5） | `src/main.rs`、`src/rules.rs`、`src/constants.rs`、`src/resources/mod.rs`、`src/components/game.rs`、`src/theme.rs`、`src/systems/game/mod.rs`、`src/systems/game/play_tests.rs`、`.github/workflows/rust.yml`、`README.md`、`ROADMAP.md` | 修 `never_loop` deny 级报错、删除空壳资源与 `#![allow(dead_code)]`、clippy 严格模式 0 告警并接入 CI；补牌堆耗尽测试；README 明确「暂不支持 WASM」；`test` 47/47 全绿、`clippy --all-targets -- -D warnings` 0 告警 |
 
 ---
 
 ## 六、下一步
 
 1. **阶段 1.6 交互验收**：手动发到 10 / J / Q / K / 大小王 / 正好 10.5，确认显示点数与爆点行为符合 README（升级后已做真实对局冒烟，但没逐牌面覆盖）。
-2. **阶段 3.2 牌堆耗尽规则**：现在耗尽即结束本局；按 README「继续用剩下的牌」，需要决定是否洗回废牌堆。
-3. **阶段 4.2 清理脚手架**：`#![allow(dead_code)]`、`MatchPokerSuitCount` 仍在；`MatchState` 兼作座位与阶段，建议后续拆成 `Seat` / `Phase`。
-4. **阶段 5.5 WASM**：0.20 下未验证，`Cargo.toml` 仍缺 wasm-bindgen 直接依赖；要么补齐产出，要么在 README 标注「暂不支持」。
+2. **阶段 4.3 Panic 界面**：`PANIC_FLAG` 在 panic hook 置位，但 Bevy 默认 system panic 会终止主循环，`OnEnter(AppState::Panic)` 实际不可达；若要可见错误页需改 panic 处理策略。
+3. **可选重构**：`MatchState` 兼作座位与阶段，建议后续拆成 `Seat` / `Phase`；机器人策略写死 `point > 8`（5.1）。
+4. **可选 WASM**：若日后要做浏览器版，需补齐 `wasm-bindgen` 依赖与入口导出，并验证音频/图片资产在 wasm32 下加载。

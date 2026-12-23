@@ -26,7 +26,7 @@
 ## 庄家
 
 这是离线单机游戏，庄家固定是**南家，也就是玩家自己**。庄家的优势是：点数、牌数都完全相同（平局）时直接判庄家赢；双方都爆点时也是庄家赢。
-界面顶部会提示「你是庄家，平局算你赢」。
+界面顶部以金色「庄」徽章 + 「平局算你赢」提示；南家座位名旁也标有「（庄）」。
 
 多个对手时，庄家要赢过每一个闲家才算庄家胜；只要有一个闲家赢过庄家，就判该闲家胜。
 
@@ -46,10 +46,20 @@
 
 | 场景 | 按键 | 按钮 |
 |------|------|------|
-| 菜单 | `P` 切换对手数量、`C` 开局、`Q` 退出 | 「对手数量」「来一局」「退出程序」 |
-| 对局 | `N` 要一张牌、`J` 停牌、`R` 重开本轮、`B` 返回菜单、`Q` 退出 | 「发一张牌」「我牌够了」「重新开始」「返回前页」「退出程序」 |
+| 菜单 | `P` 切换对手数量、`C` 开局、`Q` 退出 | 对手数量 `[−] n 个对手 [+]`、「来一局」「退出」 |
+| 对局 | `N` 要一张牌、`J` 停牌、`R` 重开本轮、`B` 返回菜单、`Q` 退出 | 「要一张牌」「我牌够了」「重新开始」「返回菜单」「退出」 |
 
-鼠标与键盘都能操作；鼠标悬停按钮会变绿。
+鼠标与键盘都能操作；按钮为琥珀金主按钮 + 灰绿描边次按钮，悬停 120ms 渐变提亮/淡金底，快捷键提示统一显示在菜单底部与对局底栏（按钮文案不再带快捷键后缀）。启动即全屏无边框（铺满当前显示器，无标题栏）；若切回窗口模式，最小尺寸锁 1280×720，确保牌桌布局不溢出，按 `Q` 可随时退出（会弹「确认退出？」，按 `Esc` 取消）。
+
+## 界面与反馈
+
+- **牌面**：54 张程序化绘制的牌面图 + 卡背；自己手牌翻明，对手手牌只显示卡背与张数；
+- **状态**：当前行动座位金色呼吸描边 +「行动中」徽章，爆点「爆」红框，停牌「停」灰徽章；点数 ≥10 金色、爆点红色；
+- **结算**：逐家点数/张数/胜负/豆变动弹层，豆子 +10/−10 上浮飘字；`R` 再来一轮、`B` 返回菜单；
+- **音效**：发牌沙声、按钮点击、结算和弦（程序合成 WAV），顶栏「音效：开/关」可随时静音；
+- **节奏**：AI 出牌每张间隔 150ms，方便看清每家依次拿牌。
+
+详见 `界面与体验优化方案.md`。
 
 ## 技术栈
 
@@ -67,23 +77,10 @@ cargo run
 Windows 下也可以直接双击 `run-debug.bat`，或者双击 `run.bat`（默认启动 debug 模式，`run.bat release` 走 release 模式；`run.bat -h` 查看帮助）。`run.bat` 会自动补齐 `CARGO_HOME` / `RUSTUP_HOME` / `BEVY_ASSET_ROOT`，并在找不到 GNU 工具链时回退到默认工具链。两者内部都走 `cargo run`，因此资源目录能正确解析。若直接双击 `target\debug\poker-of-ten-half.exe`，需要先设置 `BEVY_ASSET_ROOT` 指向项目根目录，否则找不到 `assets/`。
 
 # WASM
-```bash
-cargo install wasm-server-runner
 
-export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-server-runner
+**当前暂不支持 WASM 运行。**
 
-cargo run --target wasm32-unknown-unknown
+Bevy 0.20.1 下 `Cargo.toml` 未直接依赖 `wasm-bindgen`，源码也没有 `greet` 导出；原 `index.html` 引用的 `poker-of-ten-half.js` / `greet()` 不存在。曾尝试 `wasm-server-runner` 与 `wasm-bindgen` + `trunk` 两种方案，后者加载不了静态资源；`bevy_audio` 与 `assets/` 图片资产也尚未在 wasm32 下验证。因此下面不再提供构建命令，避免误导：
 
-```
-
-
-但是使用`wasm-bindgen`搭配`trunk`会不成功，加载不了静态资源。
-```bash
-rustup target add wasm32-unknown-unknown
-
-cargo build --target wasm32-unknown-unknown --release
-
-wasm-bindgen --out-dir ./out --target web target/wasm32-unknown-unknown/release/poker-of-ten-half.wasm
-
-trunk serve
-```
+- 本地桌面端（Windows / Linux）正常运行；
+- 若后续要做 WASM，需要先补齐依赖与入口导出，并验证音频/图片资产在浏览器下的加载路径。

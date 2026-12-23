@@ -1,8 +1,9 @@
+use std::time::Duration;
+
 use bevy::prelude::*;
 use bevy::text::{FontSize, FontSource};
 
-use crate::components::prelude::PokerCard;
-use crate::rules::{INITIAL_BEANS, SEAT_ORDER};
+use crate::rules::{INITIAL_BEANS, MatchWinner, SEAT_ORDER};
 
 pub mod prelude {
     pub use super::*;
@@ -85,13 +86,26 @@ impl DeckCount {
     }
 }
 
+/// 某位玩家在一轮结算中的结构化结果，供结算弹层逐行着色显示
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SeatResult {
+    pub seat: MatchState,
+    pub point: f32,
+    pub card_count: usize,
+    pub busted: bool,
+    pub delta: i32,
+    pub is_winner: bool,
+}
+
 /// 一轮结束后的结算结果，供界面显示
 #[derive(Resource, Default, Debug, Clone)]
 pub struct MatchOutcome {
-    /// 结果文本
+    /// 结果文本（保留向后兼容，日志与旧测试继续使用）
     pub text: String,
     /// 本轮赢家
-    pub winner: Option<crate::rules::MatchWinner>,
+    pub winner: Option<MatchWinner>,
+    /// 逐家结构化结果（结算弹层的数据源）
+    pub seats: Vec<SeatResult>,
 }
 
 impl MatchOutcome {
@@ -99,8 +113,92 @@ impl MatchOutcome {
     pub fn reset(&mut self) {
         self.text.clear();
         self.winner = None;
+        self.seats.clear();
     }
 }
+
+/// AI 出牌节奏（P2 前置 4.1）：牌间延时与换人延时。
+/// 集成测试注入 `TurnPace::ZERO` 以保持紧循环。
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TurnPace {
+    pub card: Duration,
+    pub turn: Duration,
+}
+
+impl Default for TurnPace {
+    fn default() -> Self {
+        Self {
+            card: Duration::from_millis(150),
+            turn: Duration::from_millis(300),
+        }
+    }
+}
+
+impl TurnPace {
+    pub const ZERO: Self = Self { card: Duration::ZERO, turn: Duration::ZERO };
+
+    pub fn is_zero(&self) -> bool {
+        self.card.is_zero() && self.turn.is_zero()
+    }
+}
+
+/// 轮转等待计时器：发牌展示结束后等待 `TurnPace` 再推进下一位。
+///
+/// `advance_ready` 是「本轮展示已完成、允许推进下一家」的一次性令牌：
+/// 只有 `display_pokers` 会置位，`next_player` 一进入就消费。
+/// 这样「发牌刚发起、尚未展示」的那一帧绝不会被 `next_player` 抢跑，
+/// 避免 `MatchState` 与 `DealPokerInMatch` 错位、玩家牌显示到别家卡槽。
+#[derive(Resource, Debug, Default, Clone, Copy)]
+pub struct TurnWait {
+    pub remaining: Duration,
+    pub advance_ready: bool,
+}
+
+impl TurnWait {
+    pub fn start(&mut self, duration: Duration) {
+        self.remaining = duration;
+        self.advance_ready = true;
+    }
+
+    pub fn reset(&mut self) {
+        self.remaining = Duration::ZERO;
+        self.advance_ready = false;
+    }
+
+    /// `next_player` 进入时消费令牌，防止同帧或下一帧重复推进
+    pub fn consume(&mut self) {
+        self.remaining = Duration::ZERO;
+        self.advance_ready = false;
+    }
+
+    /// 展示完成且等待时间已到，才允许推进下一家
+    pub fn ready(&self) -> bool {
+        self.advance_ready && self.remaining.is_zero()
+    }
+}
+
+/// 上一帧结算前的豆子快照，用于生成 +10 / −10 飘字（F6）
+#[derive(Resource, Default, Debug, Clone, Copy)]
+pub struct LastBeans(pub SeatBeans);
+
+/// 当前打开的弹层种类；键盘输入按种类守卫（F5 结算弹层 / F8 退出确认）
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UiModalOpen {
+    #[default]
+    None,
+    Result,
+    ExitConfirm,
+}
+
+impl UiModalOpen {
+    pub fn is_open(self) -> bool {
+        self != Self::None
+    }
+}
+
+/// 音量开关（F2 音效）：关闭时把 `GlobalVolume` 设为 0
+#[derive(Resource, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct SoundEnabled(pub bool);
 
 /// 各家的豆子数（计分），按 `rules::SEAT_ORDER` 排列。
 ///
@@ -152,17 +250,12 @@ pub enum DealPokerInMatch {
 #[derive(Component)]
 pub struct DealingPokerRecord;
 
-#[derive(Resource, PartialEq, Eq, Clone, Copy, Debug)]
+#[derive(Resource, Default, PartialEq, Eq, Clone, Copy, Debug)]
 pub enum MatchPlayerCount {
     One = 1,
+    #[default]
     Two = 2,
     Three = 3,
-}
-
-impl Default for MatchPlayerCount {
-    fn default() -> Self {
-        MatchPlayerCount::Two
-    }
 }
 
 impl MatchPlayerCount {
@@ -188,28 +281,9 @@ impl MatchPlayerCount {
     }
 }
 
-#[derive(Resource)]
-pub enum MatchPokerSuitCount {
-    One = 1,
-    Two = 2,
-    Three = 3,
-}
-
 #[derive(Resource, Deref, DerefMut)]
 pub struct SplashTimer {
     pub timer: Timer,
-}
-
-#[derive(Resource)]
-pub struct DeckTable {
-    pub on_table: Vec<PokerCard>,
-    pub off_table: Vec<PokerCard>,
-}
-
-impl Default for DeckTable {
-    fn default() -> Self {
-        Self { on_table: Default::default(), off_table: Default::default() }
-    }
 }
 
 /// 界面文本的统一样式（字体 / 字号 / 颜色）。
@@ -229,7 +303,7 @@ impl Default for HanTextStyle {
         // Splash 阶段把字体写进 OnceLock；测试或极早期调用则退回 Bevy 默认字体。
         Self {
             font: crate::constants::HAN_FONT.get().cloned().map(FontSource::from).unwrap_or_default(),
-            font_size: FontSize::Px(24.0),
+            font_size: FontSize::Px(crate::theme::FONT_BODY),
             color: Color::WHITE,
         }
     }
