@@ -12,6 +12,7 @@ pub fn place_stage(
     parent: &mut ChildSpawnerCommands,
     player_count: &MatchPlayerCount,
     card_images: &CardImageAssets,
+    dealer: MatchState,
 ) {
     parent
         .spawn((
@@ -46,9 +47,9 @@ pub fn place_stage(
                 ));
             }
             // 三行：北 32% / 中 36% / 南 32%，与 3.6 尺寸预算一致
-            place_north_line(parent);
-            place_center_line(parent, player_count);
-            place_south_line(parent);
+            place_north_line(parent, dealer);
+            place_center_line(parent, player_count, dealer);
+            place_south_line(parent, dealer);
         });
 }
 
@@ -89,7 +90,7 @@ pub fn place_bottom_bar(parent: &mut ChildSpawnerCommands) {
         });
 }
 
-fn place_north_line(parent: &mut ChildSpawnerCommands) {
+fn place_north_line(parent: &mut ChildSpawnerCommands, dealer: MatchState) {
     parent
         .spawn(Node {
             width: percent(100.0),
@@ -99,12 +100,12 @@ fn place_north_line(parent: &mut ChildSpawnerCommands) {
             ..default()
         })
         .with_children(|parent| {
-            spawn_player(parent, FlexDirection::Column, MatchState::NorthTurn, true);
+            spawn_player(parent, FlexDirection::Column, MatchState::NorthTurn, true, dealer);
         });
 }
 
 // 中间的包括左边、中桌、右边
-fn place_center_line(parent: &mut ChildSpawnerCommands, player_count: &MatchPlayerCount) {
+fn place_center_line(parent: &mut ChildSpawnerCommands, player_count: &MatchPlayerCount, dealer: MatchState) {
     parent
         .spawn(Node {
             width: percent(100.0),
@@ -116,13 +117,13 @@ fn place_center_line(parent: &mut ChildSpawnerCommands, player_count: &MatchPlay
         .with_children(|parent| {
             // 西方玩家：只有在3个对手时才显示
             let has_west = matches!(player_count, MatchPlayerCount::Three);
-            spawn_player(parent, FlexDirection::Column, MatchState::WestTurn, has_west);
+            spawn_player(parent, FlexDirection::Column, MatchState::WestTurn, has_west, dealer);
 
             setup_deck_stage(parent);
 
             // 东方玩家：在2个或3个对手时显示
             let has_east = matches!(player_count, MatchPlayerCount::Two | MatchPlayerCount::Three);
-            spawn_player(parent, FlexDirection::Column, MatchState::EastTurn, has_east);
+            spawn_player(parent, FlexDirection::Column, MatchState::EastTurn, has_east, dealer);
         });
 }
 
@@ -189,7 +190,7 @@ fn spawn_deck_box(parent: &mut ChildSpawnerCommands, label: &str, width: f32, he
         });
 }
 
-fn place_south_line(parent: &mut ChildSpawnerCommands) {
+fn place_south_line(parent: &mut ChildSpawnerCommands, dealer: MatchState) {
     parent
         .spawn(Node {
             width: percent(100.0),
@@ -199,11 +200,17 @@ fn place_south_line(parent: &mut ChildSpawnerCommands) {
             ..default()
         })
         .with_children(|parent| {
-            spawn_player(parent, FlexDirection::Column, MatchState::DealingSouth, true);
+            spawn_player(parent, FlexDirection::Column, MatchState::DealingSouth, true, dealer);
         });
 }
 
-fn spawn_player(parent: &mut ChildSpawnerCommands, flex_direction: FlexDirection, turn: MatchState, has_content: bool) {
+fn spawn_player(
+    parent: &mut ChildSpawnerCommands,
+    flex_direction: FlexDirection,
+    turn: MatchState,
+    has_content: bool,
+    dealer: MatchState,
+) {
     let side_position = matches!(turn, MatchState::EastTurn | MatchState::WestTurn);
     let card_w = if side_position { CARD_W_EW } else { CARD_W_NS };
     let card_h = if side_position { CARD_H_EW } else { CARD_H_NS };
@@ -236,13 +243,14 @@ fn spawn_player(parent: &mut ChildSpawnerCommands, flex_direction: FlexDirection
                 })
                 .with_children(|parent| {
                     if has_content {
-                        let dealer_tag = if turn == MatchState::DealingSouth { "（庄）" } else { "" };
-                        parent.spawn(
+                        let dealer_tag = if turn == dealer { "（庄）" } else { "" };
+                        parent.spawn((
                             HanTextStyle::default()
                                 .with_color(TEXT_ON_DARK)
                                 .with_font_size(FONT_BODY)
                                 .text(format!("{}{}{}", PLAYER_PLOT_TEXT, generate_player_name(&turn), dealer_tag)),
-                        );
+                            SeatNameText(turn),
+                        ));
                         // 状态徽章（行动中 / 爆 / 停）：由 `update_seat_status` 按局势切换
                         parent.spawn((
                             Node {

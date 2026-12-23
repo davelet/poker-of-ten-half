@@ -37,6 +37,7 @@ pub fn game_setup(
     mut commands: Commands,
     player_count: Res<MatchPlayerCount>,
     card_images: Res<CardImageAssets>,
+    dealer: Res<DealerSeat>,
 ) {
     commands
         .spawn((
@@ -50,9 +51,9 @@ pub fn game_setup(
             OnGameScreen,
         ))
         .with_children(|parent| {
-            place_header(parent, &player_count);
+            place_header(parent, &player_count, dealer.0);
 
-            place_stage(parent, &player_count, &card_images);
+            place_stage(parent, &player_count, &card_images, dealer.0);
 
             place_bottom_bar(parent);
         });
@@ -112,20 +113,22 @@ pub fn game_button_clicks(
     }
 }
 
-/// 键盘按键 → 产出 `GameCommand`。B 返回 / Q 退出 / N 要牌 / J 停牌 / R 重开
-/// 弹层守卫：结算弹层只放行 R/B；退出确认弹层屏蔽全部游戏快捷键（Esc 由 ui_modal 处理）
+/// 键盘按键 → 产出 `GameCommand`。B 返回 / Q 退出 / N 要牌 / J 停牌 / R 重开，
+/// 回车等同当前界面的主操作（对局内=要一张牌，结算弹层=再来一轮）。
+/// 弹层守卫：结算弹层只放行 R/B/回车；退出确认弹层屏蔽全部游戏快捷键（Esc 由 ui_modal 处理）
 pub fn game_key_input(
     keyboard_input: Res<ButtonInput<KeyCode>>,
     modal: Res<UiModalOpen>,
     mut commands_writer: MessageWriter<GameCommand>,
 ) {
+    let enter = keyboard_input.just_pressed(KeyCode::Enter) || keyboard_input.just_pressed(KeyCode::NumpadEnter);
     match *modal {
         UiModalOpen::ExitConfirm => return,
         UiModalOpen::Result => {
             if keyboard_input.just_pressed(KeyCode::KeyB) {
                 commands_writer.write(GameCommand::BackToMenu);
             }
-            if keyboard_input.just_pressed(KeyCode::KeyR) {
+            if keyboard_input.just_pressed(KeyCode::KeyR) || enter {
                 commands_writer.write(GameCommand::Restart);
             }
             return;
@@ -138,7 +141,7 @@ pub fn game_key_input(
     if keyboard_input.just_pressed(KeyCode::KeyQ) {
         commands_writer.write(GameCommand::ExitApp);
     }
-    if keyboard_input.just_pressed(KeyCode::KeyN) {
+    if keyboard_input.just_pressed(KeyCode::KeyN) || enter {
         commands_writer.write(GameCommand::DrawCard);
     }
     if keyboard_input.just_pressed(KeyCode::KeyJ) {
@@ -234,7 +237,7 @@ pub fn handle_game_command(
                 consumed = true;
             },
             // 其余命令只在菜单内生效
-            GameCommand::StartGame | GameCommand::NextOpponentCount | GameCommand::StepOpponentCount(_) => {},
+            GameCommand::StartGame | GameCommand::StepOpponentCount(_) => {},
         }
     }
 }
@@ -801,6 +804,8 @@ pub fn match_ended(
     mut stop_order: ResMut<StopOrderCounter>,
     mut outcome: ResMut<MatchOutcome>,
     mut beans: ResMut<SeatBeans>,
+    mut dealer_seat_res: ResMut<DealerSeat>,
+    player_count: Res<MatchPlayerCount>,
     mut sound: MessageWriter<SoundEvent>,
 ) {
     // 汇总本轮结果：同一位玩家只保留最早的一条记录（跨系统同帧重复记录时去重），
@@ -842,9 +847,11 @@ pub fn match_ended(
     }
     finishes.sort_by_key(|(_, score)| score.stop_order);
 
-    let dealer_score = finishes.iter().find(|(seat, _)| *seat == DEALER_SEAT).map(|(_, score)| *score);
+    // 本轮庄家：可能已经不是南家（轮庄之后庄家会换人）
+    let dealer_seat = dealer_seat_res.0;
+    let dealer_score = finishes.iter().find(|(seat, _)| *seat == dealer_seat).map(|(_, score)| *score);
     let others: Vec<(MatchState, SeatScore)> =
-        finishes.iter().filter(|(seat, _)| *seat != DEALER_SEAT).copied().collect();
+        finishes.iter().filter(|(seat, _)| *seat != dealer_seat).copied().collect();
 
     // 庄家要击败所有闲家才算庄家胜。
     // 庄家没有成绩时不再无条件判庄家胜——按 0 点 0 张参与比较，闲家可正常获胜。
@@ -857,7 +864,7 @@ pub fn match_ended(
     let winner = judge_match(&dealer, &others);
 
     // 豆子结算：庄家与每个闲家单独对赌一注，跨轮累计
-    let deltas = bean_deltas(&dealer, &others);
+    let deltas = bean_deltas(dealer_seat, &dealer, &others);
     // F5：逐家结构化结果（结算弹层数据源），按 SEAT_ORDER 稳定排序
     outcome.seats = SEAT_ORDER
         .iter()
@@ -878,9 +885,21 @@ pub fn match_ended(
     beans.apply(&deltas);
 
     outcome.winner = Some(winner);
-    outcome.text = build_outcome_text(&finishes, winner, &deltas);
+    outcome.dealer = Some(dealer_seat);
+    outcome.text = build_outcome_text(&finishes, winner, &deltas, dealer_seat);
     println!("MATCH ENDED: {}", outcome.text);
     sound.write(SoundEvent::Result);
+
+    // 轮庄：庄家没赢过所有闲家（即被某个闲家击败）就把庄交给下一位参与者。
+    // 庄家通吃时继续做庄；空位按当前对手数量跳过。
+    if matches!(winner, MatchWinner::Seat(_)) {
+        let seats = participating_seats(player_count.count());
+        let rotated = next_dealer(dealer_seat, &seats);
+        if rotated != dealer_seat {
+            dealer_seat_res.0 = rotated;
+            println!("DEALER ROTATED: {} → {}", dealer_seat.short_name(), rotated.short_name());
+        }
+    }
 
     let mut to_used = 0;
     for (_, mut status) in poker_query.iter_mut() {
@@ -919,15 +938,16 @@ fn build_outcome_text(
     finishes: &[(MatchState, SeatScore)],
     winner: MatchWinner,
     deltas: &[i32; SEAT_ORDER.len()],
+    dealer_seat: MatchState,
 ) -> String {
     let head = match winner {
-        MatchWinner::Dealer => "庄家（你）胜".to_string(),
+        MatchWinner::Dealer => format!("庄家（{}）胜", dealer_name(dealer_seat)),
         MatchWinner::Seat(seat) => format!("{}胜", seat.short_name()),
     };
     let detail = finishes
         .iter()
         .map(|(seat, score)| {
-            let tag = if *seat == DEALER_SEAT { "（庄家）" } else { "" };
+            let tag = if *seat == dealer_seat { "（庄家）" } else { "" };
             let delta = SEAT_ORDER
                 .iter()
                 .position(|s| s == seat)
@@ -1006,6 +1026,7 @@ pub fn setup_match_seats(
     mut last_beans: ResMut<LastBeans>,
     mut turn_wait: ResMut<TurnWait>,
     mut modal: ResMut<UiModalOpen>,
+    mut dealer: ResMut<DealerSeat>,
     mut game_state: ResMut<NextState<MatchState>>,
     mut deal_state: ResMut<NextState<DealPokerInMatch>>,
 ) {
@@ -1018,8 +1039,9 @@ pub fn setup_match_seats(
         &mut stop_order,
     );
     outcome.reset();
-    // 新对局：豆子重置回初始值（按 R 重开本轮不走这里，豆子跨轮累计）
+    // 新对局：豆子与庄家都复位（按 R 重开本轮不走这里，豆子与庄家都跨轮延续）
     beans.reset();
+    dealer.0 = START_DEALER;
     last_beans.0 = *beans;
     turn_wait.reset();
     *modal = UiModalOpen::None;
@@ -1271,7 +1293,9 @@ mod tests {
             .init_resource::<MatchOutcome>()
             .add_message::<SoundEvent>()
             .init_resource::<SeatBeans>()
+            .init_resource::<DealerSeat>()
             .init_resource::<DeckCount>()
+            .insert_resource(MatchPlayerCount::Two)
             .add_systems(OnEnter(MatchState::Ended), match_ended);
 
         // 东家 10.5 点已停牌；庄家手上还捏着 7 点没记成绩
@@ -1310,7 +1334,9 @@ mod tests {
             .init_resource::<MatchOutcome>()
             .add_message::<SoundEvent>()
             .init_resource::<SeatBeans>()
+            .init_resource::<DealerSeat>()
             .init_resource::<DeckCount>()
+            .insert_resource(MatchPlayerCount::Two)
             .add_systems(OnEnter(MatchState::Ended), match_ended);
 
         // 南（庄家）9 点已停牌；东 10.5 赢庄家；北 3 点输庄家；西家未参与（空位）
@@ -1343,6 +1369,123 @@ mod tests {
         assert!(text.contains("豆-10"), "结算文本应包含北家的豆子变动：{text}");
     }
 
+    /// 轮庄：庄家被闲家击败时，庄家按顺时针轮到下一位参与者
+    #[test]
+    fn dealer_rotates_to_next_participant_after_losing() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .init_state::<MatchState>()
+            .init_state::<DealPokerInMatch>()
+            .init_resource::<StopOrderCounter>()
+            .init_resource::<MatchOutcome>()
+            .add_message::<SoundEvent>()
+            .init_resource::<SeatBeans>()
+            .init_resource::<DealerSeat>()
+            .init_resource::<DeckCount>()
+            .insert_resource(MatchPlayerCount::Two)
+            .add_systems(OnEnter(MatchState::Ended), match_ended);
+
+        // 南（庄）9 点，东 10.5 点赢庄
+        for (seat, point, order) in [(MatchState::DealingSouth, 9.0, 1u64), (MatchState::EastTurn, 10.5, 2)] {
+            app.world_mut().spawn((
+                PlayerFinish {
+                    seat,
+                    score: SeatScore { point, card_count: 2, busted: false, stop_order: order },
+                },
+            ));
+        }
+        app.world_mut().spawn(SkipTurn(MatchState::WestTurn));
+        app.world_mut().resource_mut::<NextState<MatchState>>().set(MatchState::Ended);
+        app.update();
+
+        assert_eq!(
+            app.world().resource::<MatchOutcome>().dealer,
+            Some(MatchState::DealingSouth),
+            "结算弹层里应记录本轮做庄的南家"
+        );
+        assert_eq!(
+            app.world().resource::<DealerSeat>().0,
+            MatchState::EastTurn,
+            "庄家输牌后应把庄轮给东家"
+        );
+    }
+
+    /// 庄家通吃（赢过所有闲家）时继续做庄，不轮转
+    #[test]
+    fn dealer_stays_when_beating_everyone() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .init_state::<MatchState>()
+            .init_state::<DealPokerInMatch>()
+            .init_resource::<StopOrderCounter>()
+            .init_resource::<MatchOutcome>()
+            .add_message::<SoundEvent>()
+            .init_resource::<SeatBeans>()
+            .init_resource::<DealerSeat>()
+            .init_resource::<DeckCount>()
+            .insert_resource(MatchPlayerCount::Two)
+            .add_systems(OnEnter(MatchState::Ended), match_ended);
+
+        // 南（庄）10.5 点，东 7 点、北 3 点
+        for (seat, point, order) in [
+            (MatchState::DealingSouth, 10.5, 1u64),
+            (MatchState::EastTurn, 7.0, 2),
+            (MatchState::NorthTurn, 3.0, 3),
+        ] {
+            app.world_mut().spawn((
+                PlayerFinish {
+                    seat,
+                    score: SeatScore { point, card_count: 2, busted: false, stop_order: order },
+                },
+            ));
+        }
+        app.world_mut().spawn(SkipTurn(MatchState::WestTurn));
+        app.world_mut().resource_mut::<NextState<MatchState>>().set(MatchState::Ended);
+        app.update();
+
+        assert_eq!(
+            app.world().resource::<DealerSeat>().0,
+            MatchState::DealingSouth,
+            "庄家赢下所有闲家应继续做庄"
+        );
+    }
+
+    /// 庄家是北家且输牌：2 个对手时西家是空位，庄应轮到南家而不是西家
+    #[test]
+    fn dealer_rotation_skips_absent_seats() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .init_state::<MatchState>()
+            .init_state::<DealPokerInMatch>()
+            .init_resource::<StopOrderCounter>()
+            .init_resource::<MatchOutcome>()
+            .add_message::<SoundEvent>()
+            .init_resource::<SeatBeans>()
+            .init_resource::<DealerSeat>()
+            .init_resource::<DeckCount>()
+            .insert_resource(MatchPlayerCount::Two)
+            .add_systems(OnEnter(MatchState::Ended), match_ended);
+
+        app.world_mut().resource_mut::<DealerSeat>().0 = MatchState::NorthTurn;
+        for (seat, point, order) in [(MatchState::NorthTurn, 6.0, 1u64), (MatchState::DealingSouth, 9.5, 2)] {
+            app.world_mut().spawn((
+                PlayerFinish {
+                    seat,
+                    score: SeatScore { point, card_count: 2, busted: false, stop_order: order },
+                },
+            ));
+        }
+        app.world_mut().spawn(SkipTurn(MatchState::WestTurn));
+        app.world_mut().resource_mut::<NextState<MatchState>>().set(MatchState::Ended);
+        app.update();
+
+        assert_eq!(
+            app.world().resource::<DealerSeat>().0,
+            MatchState::DealingSouth,
+            "北家之后是空位西家，庄应跳过空位轮给南家"
+        );
+    }
+
     /// 按 R 重开本轮不清豆子；从菜单进入新对局才重置回初始值。
     #[test]
     fn restart_keeps_beans_but_new_game_resets_them() {
@@ -1355,6 +1498,7 @@ mod tests {
             .init_resource::<MatchOutcome>()
             .add_message::<SoundEvent>()
             .init_resource::<SeatBeans>()
+            .init_resource::<DealerSeat>()
             .init_resource::<LastBeans>()
             .init_resource::<TurnWait>()
             .init_resource::<UiModalOpen>()
@@ -1375,8 +1519,13 @@ mod tests {
         app.update();
         let after_round = *app.world().resource::<SeatBeans>();
         assert_eq!(after_round.of(MatchState::EastTurn), INITIAL_BEANS + ROUND_BET);
+        assert_eq!(
+            app.world().resource::<DealerSeat>().0,
+            MatchState::EastTurn,
+            "南家输牌后庄应轮给东家"
+        );
 
-        // 按 R → OnEnter(Idle) → match_cleanup：豆子保持不变
+        // 按 R → OnEnter(Idle) → match_cleanup：豆子与庄家都保持不变
         app.world_mut().resource_mut::<NextState<MatchState>>().set(MatchState::Idle);
         app.update();
         assert_eq!(
@@ -1384,10 +1533,20 @@ mod tests {
             after_round,
             "按 R 重开本轮不应清零豆子"
         );
+        assert_eq!(
+            app.world().resource::<DealerSeat>().0,
+            MatchState::EastTurn,
+            "按 R 重开本轮应沿用轮转后的庄家"
+        );
 
-        // 从菜单开新局 → OnEnter(Game) → setup_match_seats：重置回初始值
+        // 从菜单开新局 → OnEnter(Game) → setup_match_seats：豆子与庄家都重置
         app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::Game);
         app.update();
+        assert_eq!(
+            app.world().resource::<DealerSeat>().0,
+            START_DEALER,
+            "新对局应把庄家复位到南家"
+        );
         assert_eq!(
             *app.world().resource::<SeatBeans>(),
             SeatBeans::default(),
@@ -1429,7 +1588,9 @@ mod tests {
             .init_resource::<MatchOutcome>()
             .add_message::<SoundEvent>()
             .init_resource::<SeatBeans>()
+            .init_resource::<DealerSeat>()
             .init_resource::<DeckCount>()
+            .insert_resource(MatchPlayerCount::Two)
             .add_systems(OnEnter(MatchState::Ended), match_ended);
 
         // 南/东/北参与，西为空位（只有 SkipTurn 无 PlayerFinish）
@@ -1484,10 +1645,16 @@ mod tests {
         assert!(run(UiModalOpen::ExitConfirm, KeyCode::KeyN).is_empty());
         assert!(run(UiModalOpen::ExitConfirm, KeyCode::KeyR).is_empty());
         assert!(run(UiModalOpen::ExitConfirm, KeyCode::KeyQ).is_empty());
+        assert!(
+            run(UiModalOpen::ExitConfirm, KeyCode::Enter).is_empty(),
+            "退出确认弹层的回车由 ui_modal 自己处理，不能落到游戏命令上"
+        );
         assert_eq!(run(UiModalOpen::Result, KeyCode::KeyR), vec![GameCommand::Restart]);
         assert_eq!(run(UiModalOpen::Result, KeyCode::KeyB), vec![GameCommand::BackToMenu]);
+        assert_eq!(run(UiModalOpen::Result, KeyCode::Enter), vec![GameCommand::Restart], "结算弹层回车=再来一轮");
         assert!(run(UiModalOpen::Result, KeyCode::KeyN).is_empty());
         assert!(run(UiModalOpen::Result, KeyCode::KeyQ).is_empty());
         assert_eq!(run(UiModalOpen::None, KeyCode::KeyN), vec![GameCommand::DrawCard]);
+        assert_eq!(run(UiModalOpen::None, KeyCode::Enter), vec![GameCommand::DrawCard], "对局内回车=要一张牌");
     }
 }

@@ -34,8 +34,9 @@ pub fn show_result_modal(
         commands.entity(entity).despawn();
     }
 
+    let round_dealer = outcome.dealer.unwrap_or(START_DEALER);
     let head = match outcome.winner {
-        Some(MatchWinner::Dealer) => "庄家（你）胜".to_string(),
+        Some(MatchWinner::Dealer) => format!("庄家（{}）胜", dealer_name(round_dealer)),
         Some(MatchWinner::Seat(seat)) => format!("{}胜", seat.short_name()),
         None => "本轮结束".to_string(),
     };
@@ -92,7 +93,7 @@ pub fn show_result_modal(
 
                     // 逐家结果行
                     for result in &outcome.seats {
-                        spawn_result_row(parent, *result);
+                        spawn_result_row(parent, *result, round_dealer);
                     }
 
                     parent
@@ -104,15 +105,15 @@ pub fn show_result_modal(
                             ..default()
                         })
                         .with_children(|parent| {
-                            spawn_modal_button(parent, "再来一轮", ModalAction::Restart, ThemeButtonKind::Primary);
-                            spawn_modal_button(parent, "返回菜单", ModalAction::BackToMenu, ThemeButtonKind::Secondary);
+                            spawn_modal_button(parent, "再来一轮 R", ModalAction::Restart, ThemeButtonKind::Primary);
+                            spawn_modal_button(parent, "返回菜单 B", ModalAction::BackToMenu, ThemeButtonKind::Secondary);
                         });
 
                     parent.spawn(
                         HanTextStyle::default()
                             .with_color(TEXT_ON_LIGHT)
                             .with_font_size(FONT_SUB)
-                            .text("R 再来一轮 · B 返回菜单"),
+                            .text("R/回车 再来一轮 · B 返回菜单"),
                     );
                 });
         });
@@ -120,14 +121,16 @@ pub fn show_result_modal(
     *modal = UiModalOpen::Result;
 }
 
-fn spawn_result_row(parent: &mut ChildSpawnerCommands, result: SeatResult) {
-    let name = match result.seat {
-        MatchState::DealingSouth => "南（庄）".to_string(),
-        MatchState::EastTurn => "东".to_string(),
-        MatchState::NorthTurn => "北".to_string(),
-        MatchState::WestTurn => "西".to_string(),
-        _ => "?".to_string(),
+fn spawn_result_row(parent: &mut ChildSpawnerCommands, result: SeatResult, round_dealer: MatchState) {
+    let seat_name = match result.seat {
+        MatchState::DealingSouth => "南",
+        MatchState::EastTurn => "东",
+        MatchState::NorthTurn => "北",
+        MatchState::WestTurn => "西",
+        _ => "?",
     };
+    let dealer_tag = if result.seat == round_dealer { "（庄）" } else { "" };
+    let name = format!("{seat_name}{dealer_tag}");
     let score = if result.busted {
         format!("{}点 爆点 · {}张", result.point, result.card_count)
     } else {
@@ -302,14 +305,14 @@ pub fn show_exit_confirm_modal(
                             ..default()
                         })
                         .with_children(|parent| {
-                            spawn_modal_button(parent, "确认退出", ModalAction::ConfirmExit, ThemeButtonKind::Primary);
-                            spawn_modal_button(parent, "取消", ModalAction::Cancel, ThemeButtonKind::Secondary);
+                            spawn_modal_button(parent, "确认退出 Y", ModalAction::ConfirmExit, ThemeButtonKind::Primary);
+                            spawn_modal_button(parent, "取消 N", ModalAction::Cancel, ThemeButtonKind::Secondary);
                         });
                     parent.spawn(
                         HanTextStyle::default()
                             .with_color(TEXT_ON_LIGHT)
                             .with_font_size(FONT_SUB)
-                            .text("按 Esc 取消"),
+                            .text("Y/回车 确认退出 · N/Esc 取消"),
                     );
                 });
         });
@@ -340,12 +343,19 @@ pub fn cleanup_modal(
     *modal = UiModalOpen::None;
 }
 
-/// Esc 取消退出确认
-pub fn cancel_modal_with_esc(
+/// 退出确认弹层的键盘操作：Y / 回车 = 确认退出，N / Esc = 取消
+pub fn exit_confirm_keys(
     keyboard_input: Res<ButtonInput<KeyCode>>,
     mut modal: ResMut<UiModalOpen>,
+    mut app_exit: MessageWriter<AppExit>,
 ) {
-    if *modal == UiModalOpen::ExitConfirm && keyboard_input.just_pressed(KeyCode::Escape) {
+    if *modal != UiModalOpen::ExitConfirm {
+        return;
+    }
+    let enter = keyboard_input.just_pressed(KeyCode::Enter) || keyboard_input.just_pressed(KeyCode::NumpadEnter);
+    if keyboard_input.just_pressed(KeyCode::KeyY) || enter {
+        app_exit.write(AppExit::Success);
+    } else if keyboard_input.just_pressed(KeyCode::KeyN) || keyboard_input.just_pressed(KeyCode::Escape) {
         *modal = UiModalOpen::None;
     }
 }

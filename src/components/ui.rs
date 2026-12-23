@@ -28,6 +28,14 @@ pub struct ConfirmModalButton(pub bool);
 #[derive(Component, Debug, Clone, Copy)]
 pub struct VolumeToggleButton;
 
+/// 顶栏的「庄：X」徽章文本（庄家轮转后由系统刷新）
+#[derive(Component, Debug, Clone, Copy)]
+pub struct DealerBadgeText;
+
+/// 座位信息行里的「玩家：南（庄）」文本（庄家轮转后由系统刷新）
+#[derive(Component, Debug, Clone, Copy)]
+pub struct SeatNameText(pub MatchState);
+
 /// 卡槽内的卡牌图片节点（P2 图片牌面 / 卡背）
 #[derive(Component, Debug, Clone, Copy)]
 pub struct CardSlotImage(pub MatchState, pub u8);

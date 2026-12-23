@@ -74,6 +74,27 @@ pub fn seat_view(
     SeatView { status, point, card_count, stopped, busted }
 }
 
+/// 庄家轮转后刷新顶栏「庄：X」徽章
+pub fn update_dealer_badge(dealer: Res<DealerSeat>, mut text_query: Query<&mut Text, With<DealerBadgeText>>) {
+    if !dealer.is_changed() {
+        return;
+    }
+    for mut text in &mut text_query {
+        **text = format!("庄：{}", dealer_name(dealer.0));
+    }
+}
+
+/// 庄家轮转后刷新座位名旁的「（庄）」标记
+pub fn update_seat_name_tags(dealer: Res<DealerSeat>, mut text_query: Query<(&mut Text, &SeatNameText)>) {
+    if !dealer.is_changed() {
+        return;
+    }
+    for (mut text, seat) in &mut text_query {
+        let tag = if seat.0 == dealer.0 { "（庄）" } else { "" };
+        **text = format!("{}{}{}", PLAYER_PLOT_TEXT, seat.0.short_name(), tag);
+    }
+}
+
 /// F1 呼吸高亮 + F2 爆点红框 + F3 停牌去描边降 alpha。
 /// 呼吸动画由 `tick_ui_tweens` 写 `BorderColor`，本系统只负责按状态增删 UiTween。
 pub fn update_seat_panel_status(

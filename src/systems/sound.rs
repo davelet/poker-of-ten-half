@@ -48,19 +48,36 @@ pub fn button_click_sounds(
     }
 }
 
-/// 音量开关按钮：切换 `SoundEnabled` 并同步 `GlobalVolume` 与按钮文字
-pub fn volume_toggle_clicks(
-    query: Query<(&VolumeToggleButton, &Children), Added<Pressed>>,
-    mut enabled: ResMut<SoundEnabled>,
+/// 音量开关按钮：翻转 `SoundEnabled`（音量与文案由 `sync_sound_state` 统一落地）
+pub fn volume_toggle_clicks(query: Query<&VolumeToggleButton, Added<Pressed>>, mut enabled: ResMut<SoundEnabled>) {
+    if query.iter().next().is_some() {
+        enabled.0 = !enabled.0;
+    }
+}
+
+/// `S` 键切换音效（菜单、对局、弹层都能用；单字母，不叠加功能键）
+pub fn sound_toggle_key(keyboard_input: Res<ButtonInput<KeyCode>>, mut enabled: ResMut<SoundEnabled>) {
+    if keyboard_input.just_pressed(KeyCode::KeyS) {
+        enabled.0 = !enabled.0;
+    }
+}
+
+/// 开关状态落地：同步 `GlobalVolume` 与音量按钮文案
+pub fn sync_sound_state(
+    enabled: Res<SoundEnabled>,
     mut volume: ResMut<GlobalVolume>,
+    toggle_query: Query<&Children, With<VolumeToggleButton>>,
     mut texts: Query<&mut Text>,
 ) {
-    for (_, children) in &query {
-        enabled.0 = !enabled.0;
-        volume.volume = if enabled.0 { Volume::Linear(0.6) } else { Volume::Linear(0.0) };
+    if !enabled.is_changed() {
+        return;
+    }
+    volume.volume = if enabled.0 { Volume::Linear(0.6) } else { Volume::Linear(0.0) };
+    let label = if enabled.0 { VOLUME_ON_TEXT } else { VOLUME_OFF_TEXT };
+    for children in &toggle_query {
         for child in children {
             if let Ok(mut text) = texts.get_mut(*child) {
-                **text = if enabled.0 { "音效：开" } else { "音效：关" }.to_string();
+                **text = label.to_string();
             }
         }
     }

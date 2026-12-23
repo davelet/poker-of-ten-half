@@ -23,8 +23,11 @@ use crate::MatchState;
 /// 只在这一处切换，胜负判定与机器人策略会一起跟着变。
 pub const HIGHER_POINT_WINS: bool = true;
 
-/// 庄家座位：南家（离线单机，玩家自己就是庄家）。
-pub const DEALER_SEAT: MatchState = MatchState::DealingSouth;
+/// 开局庄家：南家（离线单机，第一轮由玩家自己做庄）。
+///
+/// 之后庄家随败者轮转，当前庄家由 `resources::DealerSeat` 持有，
+/// 这里只作为「开新对局」时的复位值。
+pub const START_DEALER: MatchState = MatchState::DealingSouth;
 
 /// 本轮的行动顺序：南（玩家自己）→ 东 → 北 → 西。
 ///
@@ -39,6 +42,44 @@ pub const SEAT_ORDER: [MatchState; 4] = [
 
 /// 玩家（南家）在 `SEAT_ORDER` 里的下标
 pub const PLAYER_SEAT_INDEX: usize = 0;
+
+/// 某个对手数量下，哪些座位真正参与本轮（下标按 `SEAT_ORDER`）。
+///
+/// 1 个对手：南 / 东；2 个对手：南 / 东 / 北；3 个对手：四家全上。
+pub fn participating_seats(player_count: u8) -> [bool; SEAT_ORDER.len()] {
+    let mut seats = [false; SEAT_ORDER.len()];
+    for (idx, seat) in SEAT_ORDER.iter().enumerate() {
+        seats[idx] = match *seat {
+            MatchState::DealingSouth | MatchState::EastTurn => true,
+            MatchState::NorthTurn => player_count >= 2,
+            MatchState::WestTurn => player_count >= 3,
+            _ => false,
+        };
+    }
+    seats
+}
+
+/// 庄家轮转：按 `SEAT_ORDER` 顺时针把庄交给下一位还在局里的座位。
+///
+/// 只在不存在的座位（1/2 个对手时的空位）上跳过，不会把庄交给空位。
+pub fn next_dealer(current: MatchState, participating: &[bool; SEAT_ORDER.len()]) -> MatchState {
+    let current_idx = SEAT_ORDER.iter().position(|s| *s == current).unwrap_or(0);
+    for step in 1..=SEAT_ORDER.len() {
+        let idx = (current_idx + step) % SEAT_ORDER.len();
+        if participating[idx] {
+            return SEAT_ORDER[idx];
+        }
+    }
+    current
+}
+
+/// 庄家的界面称谓：玩家自己做庄时叫「你」，其余用座位名。
+pub fn dealer_name(seat: MatchState) -> &'static str {
+    match seat {
+        MatchState::DealingSouth => "你",
+        other => other.short_name(),
+    }
+}
 
 /// 把停牌标记整理成按 `SEAT_ORDER` 排列的停牌表。
 pub fn skip_flags<'a>(marks: impl Iterator<Item = &'a MatchState>) -> [bool; SEAT_ORDER.len()] {
@@ -197,9 +238,13 @@ pub const ROUND_BET: i32 = 10;
 /// 庄家与每个闲家单独对赌一注 `ROUND_BET`：赢了收一注、输了赔一注。
 /// 未参与的座位（1/2 个对手时的空位）不进结算，增量保持 0。
 /// 增量总和恒为 0——豆子只在玩家之间转移，不会凭空增减。
-pub fn bean_deltas(dealer: &SeatScore, others: &[(MatchState, SeatScore)]) -> [i32; SEAT_ORDER.len()] {
+pub fn bean_deltas(
+    dealer_seat: MatchState,
+    dealer: &SeatScore,
+    others: &[(MatchState, SeatScore)],
+) -> [i32; SEAT_ORDER.len()] {
     let mut deltas = [0i32; SEAT_ORDER.len()];
-    let dealer_idx = SEAT_ORDER.iter().position(|s| *s == DEALER_SEAT).unwrap_or(0);
+    let dealer_idx = SEAT_ORDER.iter().position(|s| *s == dealer_seat).unwrap_or(0);
     for (seat, score) in others {
         let Some(idx) = SEAT_ORDER.iter().position(|s| s == seat) else { continue };
         if seat_beats(dealer, score, true, false) {
@@ -428,7 +473,7 @@ mod tests {
             (MatchState::NorthTurn, score(10.5, 3)),
             (MatchState::WestTurn, SeatScore { point: 11.5, card_count: 2, busted: true, stop_order: 4 }),
         ];
-        let deltas = bean_deltas(&dealer, &others);
+        let deltas = bean_deltas(MatchState::DealingSouth, &dealer, &others);
 
         // 南（庄家）：+10 -10 +10 = +10
         assert_eq!(deltas[0], 10, "庄家赢两家输一家，净 +10");
@@ -444,7 +489,7 @@ mod tests {
             (MatchState::EastTurn, score(10.5, 2)),
             (MatchState::NorthTurn, score(10.0, 3)),
         ];
-        let deltas = bean_deltas(&dealer, &others);
+        let deltas = bean_deltas(MatchState::DealingSouth, &dealer, &others);
         assert_eq!(deltas.iter().sum::<i32>(), 0, "豆子只在玩家间转移，总和恒为 0");
 
         // 空位座位不参与结算
@@ -456,8 +501,42 @@ mod tests {
         // 庄家爆点、闲家也爆点：按平局处理，庄家优先 → 庄家赢
         let dealer = SeatScore { point: 12.0, card_count: 5, busted: true, stop_order: 2 };
         let other = SeatScore { point: 13.0, card_count: 5, busted: true, stop_order: 1 };
-        let deltas = bean_deltas(&dealer, &[(MatchState::EastTurn, other)]);
+        let deltas = bean_deltas(MatchState::DealingSouth, &dealer, &[(MatchState::EastTurn, other)]);
         assert_eq!(deltas[0], ROUND_BET, "双方都爆点时庄家赢，仍按一注结算");
         assert_eq!(deltas[1], -ROUND_BET);
+    }
+
+    #[test]
+    fn participating_seats_follow_opponent_count() {
+        assert_eq!(participating_seats(1), [true, true, false, false], "1 个对手只有南、东");
+        assert_eq!(participating_seats(2), [true, true, true, false], "2 个对手多一个北");
+        assert_eq!(participating_seats(3), [true, true, true, true], "3 个对手四家全上");
+    }
+
+    #[test]
+    fn next_dealer_walks_clockwise_and_skips_absent_seats() {
+        let four = participating_seats(3);
+        assert_eq!(next_dealer(MatchState::DealingSouth, &four), MatchState::EastTurn);
+        assert_eq!(next_dealer(MatchState::EastTurn, &four), MatchState::NorthTurn);
+        assert_eq!(next_dealer(MatchState::NorthTurn, &four), MatchState::WestTurn);
+        assert_eq!(next_dealer(MatchState::WestTurn, &four), MatchState::DealingSouth, "西家之后绕回南家");
+
+        let two = participating_seats(2);
+        assert_eq!(next_dealer(MatchState::NorthTurn, &two), MatchState::DealingSouth, "北家之后回南家，跳过空位西");
+        assert_eq!(next_dealer(MatchState::DealingSouth, &two), MatchState::EastTurn);
+
+        let one = participating_seats(1);
+        assert_eq!(next_dealer(MatchState::DealingSouth, &one), MatchState::EastTurn);
+        assert_eq!(next_dealer(MatchState::EastTurn, &one), MatchState::DealingSouth, "1 个对手时只在南、东之间轮");
+    }
+
+    #[test]
+    fn bean_deltas_follow_the_seat_that_actually_deals() {
+        // 庄家换成东家：东 9 点，南 10.5 赢庄 → 东 −10、南 +10
+        let dealer = score(9.0, 1);
+        let deltas = bean_deltas(MatchState::EastTurn, &dealer, &[(MatchState::DealingSouth, score(10.5, 2))]);
+        assert_eq!(deltas[0], ROUND_BET, "赢下庄家的南家 +10");
+        assert_eq!(deltas[1], -ROUND_BET, "东家做庄输牌 −10");
+        assert_eq!(deltas.iter().sum::<i32>(), 0);
     }
 }

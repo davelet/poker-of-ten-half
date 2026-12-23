@@ -86,6 +86,20 @@ impl DeckCount {
     }
 }
 
+/// 当前庄家座位（轮庄）。
+///
+/// 开局由南家做庄；每轮结束后，如果庄家被闲家击败，庄家按 `SEAT_ORDER`
+/// 顺时针轮给下一位参与者（空位跳过）。按 R 重开本轮不清空（庄家跨轮延续），
+/// 从菜单开新对局才复位到 `rules::START_DEALER`。
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DealerSeat(pub MatchState);
+
+impl Default for DealerSeat {
+    fn default() -> Self {
+        Self(crate::rules::START_DEALER)
+    }
+}
+
 /// 某位玩家在一轮结算中的结构化结果，供结算弹层逐行着色显示
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SeatResult {
@@ -104,6 +118,8 @@ pub struct MatchOutcome {
     pub text: String,
     /// 本轮赢家
     pub winner: Option<MatchWinner>,
+    /// 本轮的庄家座位（结算后庄家可能已经轮转，这里锁定本轮做庄的那一家）
+    pub dealer: Option<MatchState>,
     /// 逐家结构化结果（结算弹层的数据源）
     pub seats: Vec<SeatResult>,
 }
@@ -113,6 +129,7 @@ impl MatchOutcome {
     pub fn reset(&mut self) {
         self.text.clear();
         self.winner = None;
+        self.dealer = None;
         self.seats.clear();
     }
 }

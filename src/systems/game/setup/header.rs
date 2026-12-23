@@ -2,9 +2,12 @@ use bevy::picking::hover::Hovered;
 use bevy::ui_widgets::Button;
 use bevy::prelude::*;
 
-use crate::{components::prelude::*, constants::*, resources::prelude::MatchPlayerCount, theme::*, HanTextStyle};
+use crate::{
+    components::prelude::*, constants::*, resources::prelude::MatchPlayerCount, rules::dealer_name, theme::*, HanTextStyle,
+    MatchState,
+};
 
-pub fn place_header(parent: &mut ChildSpawnerCommands, player_count: &MatchPlayerCount) {
+pub fn place_header(parent: &mut ChildSpawnerCommands, player_count: &MatchPlayerCount, dealer: MatchState) {
     parent
         .spawn((
             Node {
@@ -58,18 +61,19 @@ pub fn place_header(parent: &mut ChildSpawnerCommands, player_count: &MatchPlaye
                             BackgroundColor(ACCENT),
                         ))
                         .with_children(|parent| {
-                            parent.spawn(
+                            parent.spawn((
                                 HanTextStyle::default()
                                     .with_color(TEXT_ON_LIGHT)
                                     .with_font_size(FONT_SUB)
-                                    .text("庄"),
-                            );
+                                    .text(format!("庄：{}", dealer_name(dealer))),
+                                DealerBadgeText,
+                            ));
                         });
                     parent.spawn(
                         HanTextStyle::default()
                             .with_color(TEXT_MUTED)
                             .with_font_size(FONT_SUB)
-                            .text("平局算你赢"),
+                            .text("平局算庄家赢"),
                     );
                 });
 
@@ -115,7 +119,7 @@ fn spawn_volume_button(parent: &mut ChildSpawnerCommands) {
                 HanTextStyle::default()
                     .with_color(button_text_color(kind, false))
                     .with_font_size(FONT_SUB)
-                    .text("音效：开"),
+                    .text(VOLUME_ON_TEXT),
             );
         });
 }

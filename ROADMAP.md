@@ -192,6 +192,7 @@
 | 2026-12-23 | 界面主题化与状态反馈（P0/P1/P2 全量，对应 5.6 / 5.2 / 5.3） | 新增 `src/theme.rs`、`src/components/ui.rs`、`src/systems/game/status.rs`、`src/systems/ui_anim.rs`、`src/systems/ui_modal.rs`、`src/systems/sound.rs` 与 `assets/cards`（55 PNG）、`assets/felt_pattern.png`、`assets/audio`（3 WAV）；改 `constants.rs`、`resources/mod.rs`、`plugins/mod.rs`、`main.rs`、`Cargo.toml`、`systems/*`、`README.md` | 启动全屏无边框、统一色板/按钮、结构化结算弹层与豆子飘字、状态徽章与对手卡背、AI 节奏延时、自写 UI 插值动画、退出确认与音效开关；规则层零改动；`cargo +stable-x86_64-pc-windows-gnu test --all-targets` 45/45 全绿、`check` 0 warning、debug 构建成功 |
 | 2026-12-23 | 修复真实节奏下「没法要牌」竞态（对应 5.6 回归） | `src/resources/mod.rs`、`src/plugins/mod.rs`、`src/systems/game/mod.rs`、`src/systems/game/play_tests.rs`、`界面与体验优化方案.md` | `TurnWait` 增加 `advance_ready` 一次性令牌，仅 `display_pokers` 展示完置位、`next_player` 进入即消费；`tick_turn_wait` 与 `next_player` 同链；新增 `real_pace_draw_displays_before_advancing` 回归测试；`cargo +stable-x86_64-pc-windows-gnu test --all-targets` 46/46 全绿、`check` 0 warning、debug 构建成功 |
 | 2026-12-23 | 收尾：代码质量、耗尽规则、文档一致（对应 3.2 / 3.3 / 4.2 / 4.4 / 5.5） | `src/main.rs`、`src/rules.rs`、`src/constants.rs`、`src/resources/mod.rs`、`src/components/game.rs`、`src/theme.rs`、`src/systems/game/mod.rs`、`src/systems/game/play_tests.rs`、`.github/workflows/rust.yml`、`README.md`、`ROADMAP.md` | 修 `never_loop` deny 级报错、删除空壳资源与 `#![allow(dead_code)]`、clippy 严格模式 0 告警并接入 CI；补牌堆耗尽测试；README 明确「暂不支持 WASM」；`test` 47/47 全绿、`clippy --all-targets -- -D warnings` 0 告警 |
+| 2026-12-23 | 轮庄 + 全按钮单字母快捷键 | `src/rules.rs`、`src/resources/mod.rs`、`src/components/{ui,command}.rs`、`src/systems/game/{mod,status}.rs`、`src/systems/game/setup/{header,stage}.rs`、`src/systems/{menu,sound,ui_modal}.rs`、`src/plugins/mod.rs`、`src/constants.rs`、`README.md` | 庄家改由 `DealerSeat` 资源持有：庄家被闲家击败后按顺时针轮给下一位参与者（空位跳过），通吃则继续做庄；新局复位南家、R 重开沿用。菜单/对局/结算/退出确认/音效全部按钮带单字母键位，回车=当前界面主操作；新增 8 项测试，`test` 55/55 全绿、`clippy --all-targets -- -D warnings` 0 告警、debug 构建成功 |
 
 ---
 
@@ -200,4 +201,4 @@
 1. **阶段 1.6 交互验收**：手动发到 10 / J / Q / K / 大小王 / 正好 10.5，确认显示点数与爆点行为符合 README（升级后已做真实对局冒烟，但没逐牌面覆盖）。
 2. **阶段 4.3 Panic 界面**：`PANIC_FLAG` 在 panic hook 置位，但 Bevy 默认 system panic 会终止主循环，`OnEnter(AppState::Panic)` 实际不可达；若要可见错误页需改 panic 处理策略。
 3. **可选重构**：`MatchState` 兼作座位与阶段，建议后续拆成 `Seat` / `Phase`；机器人策略写死 `point > 8`（5.1）。
-4. **可选 WASM**：若日后要做浏览器版，需补齐 `wasm-bindgen` 依赖与入口导出，并验证音频/图片资产在 wasm32 下加载。
+4. **可选 WASM**：若日后要做浏览器版，需补齐 `wasm-bindgen` 依赖与入口导出，并验证音频/图片资产在 wasm32 下加载；另需为 `rand 0.8`（getrandom 0.2）打开 `js` feature，并把窗口配置换成 canvas 模式。

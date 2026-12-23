@@ -91,10 +91,10 @@ fn place_stepper(parent: &mut ChildSpawnerCommands, player_count: &MatchPlayerCo
         .with_children(|p| {
             spawn_menu_button(
                 p,
-                "−",
-                44.0,
+                "− M",
+                64.0,
                 BUTTON_HEIGHT,
-                FONT_H1,
+                FONT_BODY,
                 ThemeButtonKind::Secondary,
                 ButtonOnMenuPage::PrevOpponentCountButton,
                 UiRect::default(),
@@ -114,10 +114,10 @@ fn place_stepper(parent: &mut ChildSpawnerCommands, player_count: &MatchPlayerCo
             ));
             spawn_menu_button(
                 p,
-                "+",
-                44.0,
+                "+ P",
+                64.0,
                 BUTTON_HEIGHT,
-                FONT_H1,
+                FONT_BODY,
                 ThemeButtonKind::Secondary,
                 ButtonOnMenuPage::NextOpponentCountButton,
                 UiRect::default(),
@@ -173,7 +173,8 @@ pub fn menu_button_clicks(
     }
 }
 
-/// 菜单里的键盘快捷键：C 开局 / P 换对手数 / Q 退出（弹层开启时屏蔽）
+/// 菜单里的键盘快捷键（单字母 + 回车）：
+/// `C` / 回车 开局、`P` 加一个对手、`M` 减一个对手、`Q` 退出（弹层开启时屏蔽）
 pub fn menu_key_input(
     keyboard_input: Res<ButtonInput<KeyCode>>,
     modal: Res<UiModalOpen>,
@@ -182,11 +183,15 @@ pub fn menu_key_input(
     if modal.is_open() {
         return;
     }
-    if keyboard_input.just_pressed(KeyCode::KeyC) {
+    let enter = keyboard_input.just_pressed(KeyCode::Enter) || keyboard_input.just_pressed(KeyCode::NumpadEnter);
+    if keyboard_input.just_pressed(KeyCode::KeyC) || enter {
         commands_writer.write(GameCommand::StartGame);
     }
     if keyboard_input.just_pressed(KeyCode::KeyP) {
-        commands_writer.write(GameCommand::NextOpponentCount);
+        commands_writer.write(GameCommand::StepOpponentCount(1));
+    }
+    if keyboard_input.just_pressed(KeyCode::KeyM) {
+        commands_writer.write(GameCommand::StepOpponentCount(-1));
     }
     if keyboard_input.just_pressed(KeyCode::KeyQ) {
         commands_writer.write(GameCommand::ExitApp);
@@ -211,13 +216,6 @@ pub fn handle_menu_command(
                 if *modal == UiModalOpen::None {
                     *modal = UiModalOpen::ExitConfirm;
                 }
-            },
-            GameCommand::NextOpponentCount => {
-                *player_count = match *player_count {
-                    MatchPlayerCount::One => MatchPlayerCount::Two,
-                    MatchPlayerCount::Two => MatchPlayerCount::Three,
-                    MatchPlayerCount::Three => MatchPlayerCount::One,
-                };
             },
             GameCommand::StepOpponentCount(step) => {
                 let current = player_count.count() as i8;
@@ -288,5 +286,48 @@ pub fn update_player_count_display(
         for mut text in &mut label_query {
             **text = format!("{} 个对手", player_count.count());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Resource, Default)]
+    struct Captured(Vec<GameCommand>);
+
+    fn capture(mut reader: MessageReader<GameCommand>, mut out: ResMut<Captured>) {
+        out.0.extend(reader.read().copied());
+    }
+
+    /// 按下一颗键，返回菜单产出的命令
+    fn press(modal: UiModalOpen, key: KeyCode) -> Vec<GameCommand> {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_message::<GameCommand>()
+            .insert_resource(modal)
+            .init_resource::<Captured>()
+            .add_systems(Update, (menu_key_input, capture).chain());
+        let mut input = ButtonInput::<KeyCode>::default();
+        input.press(key);
+        app.insert_resource(input);
+        app.update();
+        std::mem::take(&mut app.world_mut().resource_mut::<Captured>().0)
+    }
+
+    #[test]
+    fn every_menu_button_has_a_single_letter_hotkey() {
+        assert_eq!(press(UiModalOpen::None, KeyCode::KeyC), vec![GameCommand::StartGame], "C 开局");
+        assert_eq!(press(UiModalOpen::None, KeyCode::Enter), vec![GameCommand::StartGame], "回车开局");
+        assert_eq!(press(UiModalOpen::None, KeyCode::KeyP), vec![GameCommand::StepOpponentCount(1)], "P 加对手");
+        assert_eq!(press(UiModalOpen::None, KeyCode::KeyM), vec![GameCommand::StepOpponentCount(-1)], "M 减对手");
+        assert_eq!(press(UiModalOpen::None, KeyCode::KeyQ), vec![GameCommand::ExitApp], "Q 退出");
+    }
+
+    #[test]
+    fn menu_hotkeys_are_blocked_while_a_modal_is_open() {
+        assert!(press(UiModalOpen::ExitConfirm, KeyCode::Enter).is_empty());
+        assert!(press(UiModalOpen::ExitConfirm, KeyCode::KeyC).is_empty());
     }
 }

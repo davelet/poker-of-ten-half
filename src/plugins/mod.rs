@@ -34,6 +34,7 @@ pub fn game_plugin(app: &mut App) {
         .init_state::<MatchState>()
         .init_state::<DealPokerInMatch>()
         .init_resource::<SeatBeans>()
+        .init_resource::<DealerSeat>()
         .init_resource::<LastBeans>()
         .init_resource::<crate::constants::CardImageAssets>()
         .init_resource::<crate::constants::SoundAssets>()
@@ -54,6 +55,8 @@ pub fn game_plugin(app: &mut App) {
                 update_seat_panel_status,
                 update_seat_badge_status,
                 update_seat_point_status,
+                update_dealer_badge,
+                update_seat_name_tags,
                 tick_ui_tweens,
             )
                 .chain()
@@ -111,7 +114,9 @@ pub fn ui_plugin(app: &mut App) {
             (
                 button_click_sounds,
                 volume_toggle_clicks,
-                cancel_modal_with_esc,
+                sound_toggle_key,
+                sync_sound_state,
+                exit_confirm_keys,
                 modal_button_clicks,
                 show_exit_confirm_modal,
                 despawn_modal_when_closed,
