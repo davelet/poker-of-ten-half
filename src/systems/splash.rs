@@ -1,58 +1,44 @@
 use bevy::prelude::*;
 
-use crate::{components::prelude::*, constants::APP_ICON, resources::prelude::*};
+use crate::{components::prelude::*, constants::*, resources::prelude::*};
 
 pub fn splash_setup(
-    mut commands: Commands, 
+    mut commands: Commands,
     asset_server: Res<AssetServer>,
-    mut font_assets: ResMut<crate::constants::FontAssets>,
-    mut image_assets: ResMut<crate::constants::ImageAssets>,
+    mut font_assets: ResMut<FontAssets>,
+    mut image_assets: ResMut<ImageAssets>,
 ) {
-    let font_handle = asset_server.load::<Font>(crate::constants::APP_FONT);
-    // Use new resource-based approach
-    font_assets.han_font = Some(font_handle.clone());
-    // Keep backward compatibility
-    unsafe { crate::constants::HAN_FONT_OPTION = Some(font_handle) };
-    
-    let icon_handle = asset_server.load(crate::constants::APP_ICON);
-    // Use new resource-based approach
-    image_assets.app_icon = Some(icon_handle.clone());
-    // Keep backward compatibility
-    unsafe { crate::constants::APP_ICON_IMAGE = Some(icon_handle) };
+    // 字体与 Logo 只在启动时加载一次，句柄同时写进资源与全局 OnceLock：
+    // 资源给需要显式依赖的系统注入，OnceLock 供 `HanTextStyle::default()` 使用。
+    let font_handle: Handle<Font> = asset_server.load(APP_FONT);
+    let _ = HAN_FONT.set(font_handle.clone());
+    font_assets.han_font = Some(font_handle);
 
-    // Display the logo
+    let icon_handle: Handle<Image> = asset_server.load(APP_ICON);
+    let _ = ICON_IMAGE.set(icon_handle.clone());
+    image_assets.app_icon = Some(icon_handle.clone());
+
     commands
         .spawn((
-            NodeBundle {
-                style: Style {
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    width: Val::Percent(100.0),
-                    height: Val::Percent(100.0),
-                    ..default()
-                },
+            Node {
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                width: percent(100.0),
+                height: percent(100.0),
                 ..default()
             },
             OnSplashScreen,
         ))
         .with_children(|parent| {
-            let icon = asset_server.load(APP_ICON);
-            parent.spawn(ImageBundle {
-                style: Style {
-                    // This will set the logo to be 200px wide, and auto adjust its height
-                    width: Val::Px(200.0),
-                    ..default()
-                },
-                image: UiImage::new(icon),
-                ..default()
-            });
+            // 宽度固定 200px，高度按图片比例自动撑开
+            parent.spawn((ImageNode::new(icon_handle), Node { width: px(200.0), ..default() }));
         });
-    // Insert the timer as a resource
+
     commands.insert_resource(SplashTimer { timer: Timer::from_seconds(1.0, TimerMode::Once) });
 }
 
 pub fn countdown(mut game_state: ResMut<NextState<AppState>>, time: Res<Time>, mut timer: ResMut<SplashTimer>) {
-    if timer.tick(time.delta()).finished() {
+    if timer.tick(time.delta()).is_finished() {
         game_state.set(AppState::Menu);
     }
 }

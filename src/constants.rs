@@ -1,3 +1,5 @@
+use std::sync::OnceLock;
+
 use bevy::{
     asset::Handle,
     color::{palettes::css::*, Color},
@@ -26,10 +28,16 @@ pub struct PanicState {
     pub flag: bool,
 }
 
-// Keep the unsafe globals for backward compatibility during migration
-pub static mut HAN_FONT_OPTION: Option<Handle<Font>> = None;
-pub static mut APP_ICON_IMAGE: Option<Handle<Image>> = None;
-pub static mut PANIC_FLAG: bool = false;
+// 启动时（Splash）一次性写入的全局句柄。
+//
+// 用 `OnceLock` 而不是 `static mut`：写入只发生一次、读取无数据竞争，
+// 既去掉了 unsafe 和 static_mut_refs 警告，语义也和「启动资源」一致。
+/// 界面统一的中文字体（Splash 阶段加载）
+pub static HAN_FONT: OnceLock<Handle<Font>> = OnceLock::new();
+/// 标题/Logo 图片（Splash 阶段加载）
+pub static ICON_IMAGE: OnceLock<Handle<Image>> = OnceLock::new();
+/// 是否发生过 panic（panic hook 里置位）
+pub static PANIC_FLAG: OnceLock<bool> = OnceLock::new();
 
 pub const TEXT_COLOR: Color = Color::srgb(0.9, 0.9, 0.9);
 pub const PLAYER_PLOT_TEXT: &str = "玩家：";
@@ -42,6 +50,7 @@ pub const DEAL_POKER_BUTTON_TEXT: &str = "发一张牌(N)";
 pub const STOP_DEALING_BUTTON_TEXT: &str = "我牌够了(J)";
 pub const POKER_EMPTY_SLOT_TEXT: &str = "空位";
 pub const TOTAL_POINT_TEXT: &str = "总点数：";
+pub const PLAYER_BEANS_TEXT: &str = "豆子";
 pub const POKER_DECK_AVAILABLE_TEXT: &str = "牌堆";
 pub const POKER_USED_TEXT: &str = "已弃牌";
 pub const START_BUTTON_NORMAL_COLOR: BackgroundColor = BackgroundColor(Color::Srgba(CRIMSON));

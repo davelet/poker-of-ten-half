@@ -178,6 +178,37 @@ pub fn is_full(card_count: usize) -> bool {
     card_count >= MAX_HAND_CARDS
 }
 
+/// 每位玩家的初始豆子数
+pub const INITIAL_BEANS: i32 = 100;
+
+/// 每轮庄家与每个闲家单独对赌的注额。
+///
+/// 结算是逐对进行的：庄家赢下某个闲家就从该闲家赢取一注，输给某个闲家
+/// 就赔一注；多个闲家互不结算。豆子允许变负（欠豆继续玩），
+/// 按 R 重开本轮不清零，从菜单开新局才重置回初始值。
+pub const ROUND_BET: i32 = 10;
+
+/// 本轮各家豆子增量（下标按 `SEAT_ORDER` 排列）。
+///
+/// 庄家与每个闲家单独对赌一注 `ROUND_BET`：赢了收一注、输了赔一注。
+/// 未参与的座位（1/2 个对手时的空位）不进结算，增量保持 0。
+/// 增量总和恒为 0——豆子只在玩家之间转移，不会凭空增减。
+pub fn bean_deltas(dealer: &SeatScore, others: &[(MatchState, SeatScore)]) -> [i32; SEAT_ORDER.len()] {
+    let mut deltas = [0i32; SEAT_ORDER.len()];
+    let dealer_idx = SEAT_ORDER.iter().position(|s| *s == DEALER_SEAT).unwrap_or(0);
+    for (seat, score) in others {
+        let Some(idx) = SEAT_ORDER.iter().position(|s| s == seat) else { continue };
+        if seat_beats(dealer, score, true, false) {
+            deltas[dealer_idx] += ROUND_BET;
+            deltas[idx] -= ROUND_BET;
+        } else {
+            deltas[dealer_idx] -= ROUND_BET;
+            deltas[idx] += ROUND_BET;
+        }
+    }
+    deltas
+}
+
 /// 新发的牌应落在的卡槽序号。
 ///
 /// 卡槽按发牌顺序从左往右填，序号从 1 开始，因此「已持有的牌数（含本次新发的牌）」
@@ -382,5 +413,47 @@ mod tests {
         assert!(hand_has_half_point(&refs(&cards)));
         let cards = vec![card(9), card(3)];
         assert!(!hand_has_half_point(&refs(&cards)));
+    }
+
+    #[test]
+    fn bean_deltas_settle_dealer_against_each_opponent() {
+        // 庄家 9 点：赢过 3 点的东、输给 10.5 的北、赢过爆点的西
+        let dealer = score(9.0, 1);
+        let others = [
+            (MatchState::EastTurn, score(3.0, 2)),
+            (MatchState::NorthTurn, score(10.5, 3)),
+            (MatchState::WestTurn, SeatScore { point: 11.5, card_count: 2, busted: true, stop_order: 4 }),
+        ];
+        let deltas = bean_deltas(&dealer, &others);
+
+        // 南（庄家）：+10 -10 +10 = +10
+        assert_eq!(deltas[0], 10, "庄家赢两家输一家，净 +10");
+        assert_eq!(deltas[1], -10, "输给庄家的东家 -10");
+        assert_eq!(deltas[2], 10, "赢下庄家的北家 +10");
+        assert_eq!(deltas[3], -10, "爆点的西家 -10");
+    }
+
+    #[test]
+    fn bean_deltas_transfer_zero_sum() {
+        let dealer = score(9.0, 1);
+        let others = [
+            (MatchState::EastTurn, score(10.5, 2)),
+            (MatchState::NorthTurn, score(10.0, 3)),
+        ];
+        let deltas = bean_deltas(&dealer, &others);
+        assert_eq!(deltas.iter().sum::<i32>(), 0, "豆子只在玩家间转移，总和恒为 0");
+
+        // 空位座位不参与结算
+        assert_eq!(deltas[3], 0, "西家未参与，增量为 0");
+    }
+
+    #[test]
+    fn bean_deltas_cover_busted_dealer_too() {
+        // 庄家爆点、闲家也爆点：按平局处理，庄家优先 → 庄家赢
+        let dealer = SeatScore { point: 12.0, card_count: 5, busted: true, stop_order: 2 };
+        let other = SeatScore { point: 13.0, card_count: 5, busted: true, stop_order: 1 };
+        let deltas = bean_deltas(&dealer, &[(MatchState::EastTurn, other)]);
+        assert_eq!(deltas[0], ROUND_BET, "双方都爆点时庄家赢，仍按一注结算");
+        assert_eq!(deltas[1], -ROUND_BET);
     }
 }

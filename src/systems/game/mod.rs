@@ -1,13 +1,6 @@
 use core::panic;
 
-use bevy::{
-    color::palettes::css::*,
-    input::{
-        keyboard::{Key, KeyboardInput},
-        ButtonState,
-    },
-    prelude::*,
-};
+use bevy::{prelude::*, ui::Pressed};
 use rand::seq::SliceRandom;
 use setup::prelude::*;
 
@@ -35,14 +28,11 @@ pub fn shuffle_cards(mut commands: Commands, poker_query: Query<(Entity, &PokerC
 pub fn game_setup(mut commands: Commands, player_count: Res<MatchPlayerCount>) {
     commands
         .spawn((
-            NodeBundle {
-                style: Style {
-                    width: Val::Percent(100.0),
-                    height: Val::Percent(100.0),
-                    align_items: AlignItems::Center,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
+            Node {
+                width: percent(100.0),
+                height: percent(100.0),
+                align_items: AlignItems::Center,
+                flex_direction: FlexDirection::Column,
                 ..default()
             },
             OnGameScreen,
@@ -54,9 +44,13 @@ pub fn game_setup(mut commands: Commands, player_count: Res<MatchPlayerCount>) {
         });
 }
 
-pub fn update_stage(poker_query: Query<(&PokerCard, &PokerCardStatus)>, mut deck_query: Query<(&mut Text, &DeckArea)>) {
-    let mut avail_count = 0;
-    let mut used_count = 0;
+pub fn update_stage(
+    poker_query: Query<(&PokerCard, &PokerCardStatus)>,
+    mut deck_count: ResMut<DeckCount>,
+    mut deck_query: Query<(&mut Text, &DeckArea)>,
+) {
+    let mut avail_count = 0usize;
+    let mut used_count = 0usize;
 
     for (_, status) in poker_query.iter() {
         match *status {
@@ -66,100 +60,63 @@ pub fn update_stage(poker_query: Query<(&PokerCard, &PokerCardStatus)>, mut deck
             _ => {},
         }
     }
-    // 直接按基准文案重写，保证重复调用也是幂等的（重开时会再次执行）
+    // 权威来源是牌的实体状态；这里全量重算，保证重复调用幂等（重开时会再次执行）
+    deck_count.sync(avail_count, used_count);
+    write_deck_labels(&mut deck_query, &deck_count);
+}
+
+/// 把 `DeckCount` 写进牌堆/废牌堆文案。文案只做展示，数字永远来自资源。
+fn write_deck_labels(deck_query: &mut Query<(&mut Text, &DeckArea)>, deck_count: &DeckCount) {
     for (mut deck_text, area) in deck_query.iter_mut() {
         let (base, count) = match area {
-            &DeckArea::AVAIL => (POKER_DECK_AVAILABLE_TEXT, avail_count),
-            &DeckArea::USED => (POKER_USED_TEXT, used_count),
+            &DeckArea::AVAIL => (POKER_DECK_AVAILABLE_TEXT, deck_count.avail),
+            &DeckArea::USED => (POKER_USED_TEXT, deck_count.used),
         };
-        deck_text.sections[0].value = format!("{} {}", base, count);
+        **deck_text = format!("{} {}", base, count);
     }
 }
 
-pub fn game_button_action(
-    mut interaction_query: Query<(&Interaction, &mut BackgroundColor, &ButtonOnGamePage), (Changed<Interaction>, With<Button>)>,
-    mut keyboard_input_writer: EventWriter<KeyboardInput>,
-    game_screen: Query<Entity, With<OnGameScreen>>,
+/// 鼠标点击游戏内按钮 → 产出 `GameCommand`
+pub fn game_button_clicks(
+    query: Query<(&ButtonOnGamePage, &Pressed), Added<Pressed>>,
+    mut commands_writer: MessageWriter<GameCommand>,
 ) {
-    let mut game_screen_entity = None;
-    game_screen.iter().any(|p| {
-        game_screen_entity = Some(p);
-        true
-    });
-    for (interaction, mut color, btn_tag) in &mut interaction_query {
-        match (btn_tag, *interaction) {
-            (ButtonOnGamePage::BackMenuButton, Interaction::Pressed) => {
-                let simulated_key_event = KeyboardInput {
-                    key_code: KeyCode::KeyB,
-                    logical_key: Key::Character("B".into()),
-                    state: ButtonState::Pressed,
-                    window: game_screen_entity.unwrap(),
-                };
-                keyboard_input_writer.send(simulated_key_event);
-            },
-            (ButtonOnGamePage::BackMenuButton, Interaction::Hovered) => {
-                *color = DARK_BLUE.into();
-            },
-            (ButtonOnGamePage::BackMenuButton, Interaction::None) => {
-                *color = LIGHT_BLUE.into();
-            },
-            (ButtonOnGamePage::ExitGameButton, Interaction::Hovered) => {
-                *color = DARK_GREY.into();
-            },
-            (ButtonOnGamePage::ExitGameButton, Interaction::Pressed) => {
-                let simulated_key_event = KeyboardInput {
-                    key_code: KeyCode::KeyQ,
-                    logical_key: Key::Character("Q".into()),
-                    state: ButtonState::Pressed,
-                    window: game_screen_entity.unwrap(),
-                };
-                keyboard_input_writer.send(simulated_key_event);
-            },
-            (ButtonOnGamePage::ExitGameButton, Interaction::None) => {
-                *color = LIGHT_GRAY.into();
-            },
-            (ButtonOnGamePage::DealPokerButton, Interaction::None) => {
-                *color = Color::NONE.into();
-            },
-            (ButtonOnGamePage::DealPokerButton, Interaction::Hovered) => {
-                *color = LIGHT_SEA_GREEN.into();
-            },
-            (ButtonOnGamePage::DealPokerButton, Interaction::Pressed) => {
-                *color = DARK_SEA_GREEN.into();
-                let simulated_key_event = KeyboardInput {
-                    key_code: KeyCode::KeyN,
-                    logical_key: Key::Character("N".into()),
-                    state: ButtonState::Pressed,
-                    window: game_screen_entity.unwrap(),
-                };
-                keyboard_input_writer.send(simulated_key_event);
-            },
-            (ButtonOnGamePage::StopDealingButton, Interaction::Pressed) => {
-                *color = DARK_GRAY.into();
-                let simulated_key_event = KeyboardInput {
-                    key_code: KeyCode::KeyJ,
-                    logical_key: Key::Character("J".into()),
-                    state: ButtonState::Pressed,
-                    window: game_screen_entity.unwrap(),
-                };
-                keyboard_input_writer.send(simulated_key_event);
-            },
-            (ButtonOnGamePage::StopDealingButton, Interaction::Hovered) => {
-                *color = LIGHT_GRAY.into();
-            },
-            (ButtonOnGamePage::StopDealingButton, Interaction::None) => {
-                *color = GRAY.into();
-            },
-            _ => {},
-        }
+    for (btn_tag, _pressed) in &query {
+        let command = match btn_tag {
+            ButtonOnGamePage::BackMenuButton => GameCommand::BackToMenu,
+            ButtonOnGamePage::ExitGameButton => GameCommand::ExitApp,
+            ButtonOnGamePage::RenewGameButton => GameCommand::Restart,
+            ButtonOnGamePage::DealPokerButton => GameCommand::DrawCard,
+            ButtonOnGamePage::StopDealingButton => GameCommand::StopDealing,
+        };
+        commands_writer.write(command);
     }
 }
 
-pub fn game_key_input(
+/// 键盘按键 → 产出 `GameCommand`。B 返回 / Q 退出 / N 要牌 / J 停牌 / R 重开
+pub fn game_key_input(keyboard_input: Res<ButtonInput<KeyCode>>, mut commands_writer: MessageWriter<GameCommand>) {
+    if keyboard_input.just_pressed(KeyCode::KeyB) {
+        commands_writer.write(GameCommand::BackToMenu);
+    }
+    if keyboard_input.just_pressed(KeyCode::KeyQ) {
+        commands_writer.write(GameCommand::ExitApp);
+    }
+    if keyboard_input.just_pressed(KeyCode::KeyN) {
+        commands_writer.write(GameCommand::DrawCard);
+    }
+    if keyboard_input.just_pressed(KeyCode::KeyJ) {
+        commands_writer.write(GameCommand::StopDealing);
+    }
+    if keyboard_input.just_pressed(KeyCode::KeyR) {
+        commands_writer.write(GameCommand::Restart);
+    }
+}
+
+/// 游戏内命令的唯一处理点：按钮点击与按键在这里汇成同一套规则推进。
+pub fn handle_game_command(
     mut commands: Commands,
-    keyboard_input: Res<ButtonInput<KeyCode>>,
-    button_query: Query<(&mut BackgroundColor, &ButtonOnGamePage), With<Button>>,
-    mut app_exit_events: EventWriter<AppExit>,
+    mut command_reader: MessageReader<GameCommand>,
+    mut app_exit_events: MessageWriter<AppExit>,
     mut app_state: ResMut<NextState<AppState>>,
     mut game_state: ResMut<NextState<MatchState>>,
     current_state: Res<State<MatchState>>,
@@ -177,46 +134,62 @@ pub fn game_key_input(
     let already_stopped = skip_query.iter().any(|t| t.0 == MatchState::DealingSouth);
     let can_act = in_game && my_turn && !already_stopped;
 
-    if keyboard_input.just_pressed(KeyCode::KeyB) {
-        set_button_color(ButtonOnGamePage::BackMenuButton, DARK_BLUE.into(), button_query);
-    } else if keyboard_input.just_released(KeyCode::KeyB) {
-        app_state.set(AppState::Menu);
-    } else if keyboard_input.just_pressed(KeyCode::KeyQ) {
-        app_exit_events.send(AppExit::Success);
-    } else if keyboard_input.just_pressed(KeyCode::KeyN) {
-        if can_act {
-            set_button_color(ButtonOnGamePage::DealPokerButton, LIGHT_SEA_GREEN.into(), button_query);
-            game_state.set(MatchState::DealingSouth);
+    // 同一帧内按钮与键盘可能同时触发同一条命令；处理一条就停，避免重复结算。
+    let mut consumed = false;
+
+    for command in command_reader.read() {
+        if consumed {
+            break;
         }
-    } else if keyboard_input.just_released(KeyCode::KeyN) {
-        set_button_color(ButtonOnGamePage::DealPokerButton, Color::NONE.into(), button_query);
-    } else if keyboard_input.just_pressed(KeyCode::KeyJ) {
-        if can_act {
-            // 至少要一张牌才能停：一张牌都不拿就是 0 点，点数最小会直接赢
-            let hand = collect_hand(&hand_query, MatchState::DealingSouth);
-            if !hand.is_empty() {
-                let point = hand_point(&hand);
-                record_finish(
-                    &mut commands,
-                    &mut stop_order,
-                    &finish_query,
-                    MatchState::DealingSouth,
-                    point,
-                    hand.len(),
-                );
-                commands.spawn(SkipTurn(MatchState::DealingSouth));
-                // 玩家停牌后交给下一家。刚 spawn 的标记这一帧还读不到，手动补上。
-                let mut skipped = skip_flags(skip_query.iter().map(|t| &t.0));
-                skipped[PLAYER_SEAT_INDEX] = true;
-                match next_active_seat(MatchState::DealingSouth, &skipped) {
-                    Some(MatchState::DealingSouth) => game_state.set(MatchState::SouthTurn),
-                    Some(seat) => game_state.set(seat),
-                    None => game_state.set(MatchState::Ended),
+        match command {
+            GameCommand::ExitApp => {
+                app_exit_events.write(AppExit::Success);
+                consumed = true;
+            },
+            GameCommand::BackToMenu => {
+                app_state.set(AppState::Menu);
+                consumed = true;
+            },
+            GameCommand::Restart => {
+                game_state.set_if_different(MatchState::Idle);
+                consumed = true;
+            },
+            GameCommand::DrawCard => {
+                if can_act {
+                    game_state.set_if_different(MatchState::DealingSouth);
                 }
-            }
+                consumed = true;
+            },
+            GameCommand::StopDealing => {
+                if can_act {
+                    // 至少要一张牌才能停：一张牌都不拿就是 0 点，点数最小会直接赢
+                    let hand = collect_hand(&hand_query, MatchState::DealingSouth);
+                    if !hand.is_empty() {
+                        let point = hand_point(&hand);
+                        record_finish(
+                            &mut commands,
+                            &mut stop_order,
+                            &finish_query,
+                            MatchState::DealingSouth,
+                            point,
+                            hand.len(),
+                        );
+                        commands.spawn(SkipTurn(MatchState::DealingSouth));
+                        // 玩家停牌后交给下一家。刚 spawn 的标记这一帧还读不到，手动补上。
+                        let mut skipped = skip_flags(skip_query.iter().map(|t| &t.0));
+                        skipped[PLAYER_SEAT_INDEX] = true;
+                        match next_active_seat(MatchState::DealingSouth, &skipped) {
+                            Some(MatchState::DealingSouth) => game_state.set_if_different(MatchState::SouthTurn),
+                            Some(seat) => game_state.set(seat),
+                            None => game_state.set_if_different(MatchState::Ended),
+                        }
+                    }
+                }
+                consumed = true;
+            },
+            // 其余命令只在菜单内生效
+            GameCommand::StartGame | GameCommand::NextOpponentCount => {},
         }
-    } else if keyboard_input.just_pressed(KeyCode::KeyR) {
-        game_state.set(MatchState::Idle);
     }
 }
 
@@ -253,17 +226,6 @@ fn record_finish(
     });
 }
 
-fn set_button_color(
-    target_btn: ButtonOnGamePage,
-    bg_color: Color,
-    mut button_query: Query<(&mut BackgroundColor, &ButtonOnGamePage), With<Button>>,
-) {
-    button_query.iter_mut().filter(|b| *b.1 == target_btn).any(|mut c| {
-        *c.0 = bg_color.into();
-        true
-    });
-}
-
 fn show_poker_for_player(
     mut commands: Commands,
     player: MatchState,
@@ -272,7 +234,7 @@ fn show_poker_for_player(
 ) {
     match player {
         MatchState::DealingSouth | MatchState::EastTurn | MatchState::NorthTurn | MatchState::WestTurn => {
-            deal_state.set(DealPokerInMatch::Deal);
+            deal_state.set_if_different(DealPokerInMatch::Deal);
             commands.spawn((card.clone(), DealingPokerRecord));
         },
         _ => panic!("error input in `show_poker_for_player`"),
@@ -305,7 +267,7 @@ pub fn display_pokers(
     }
     let Some(card) = card else {
         // 没有待展示的牌（例如手牌已满被跳过）：直接推进轮转，不要卡死
-        deal_state.set(DealPokerInMatch::End);
+        deal_state.set_if_different(DealPokerInMatch::End);
         return;
     };
 
@@ -325,19 +287,19 @@ pub fn display_pokers(
     let slot_index = slot_index_for(card_count);
     for (mut node, slot, type_index) in type_text_query.iter_mut() {
         if slot.0 == state && type_index.0 == slot_index {
-            node.sections[0].value = generate_type_text(&card.suite);
+            **node = generate_type_text(&card.suite);
         }
     }
     for (mut node, slot, rank_index) in rank_text_query.iter_mut() {
         if slot.0 == state && rank_index.0 == slot_index {
-            node.sections[0].value = card.rank.rank.to_string();
+            **node = card.rank.rank.to_string();
         }
     }
 
     // 显示当前牌手的牌数和点数。牌数最多5张，点数不能超过10点半
     for (mut point_text, player) in player_point_query.iter_mut() {
         if player.0 == state {
-            point_text.sections[0].value = point.to_string();
+            **point_text = point.to_string();
         }
     }
 
@@ -358,7 +320,7 @@ pub fn display_pokers(
         record_finish(&mut commands, &mut stop_order, &finish_query, state, point, card_count);
         commands.spawn(SkipTurn(state));
     }
-    deal_state.set(DealPokerInMatch::End); // 结束发牌
+    deal_state.set_if_different(DealPokerInMatch::End); // 结束发牌
 }
 
 /// 机器人的停牌策略。
@@ -390,18 +352,21 @@ pub fn next_player(
     skip_turn_query: Query<&SkipTurn>,
     poker_query: Query<(&PokerCard, &mut PokerCardStatus)>,
     deck_query: Query<(&mut Text, &DeckArea)>,
+    deck_count: ResMut<DeckCount>,
     deal_state: ResMut<NextState<DealPokerInMatch>>,
+    stop_order: ResMut<StopOrderCounter>,
+    finish_query: Query<&PlayerFinish>,
 ) {
     let current = *current_state.get();
 
     // 等玩家操作 / 等待开始 / 已结束：这几种状态不推进轮转
     match current {
         MatchState::Ended => {
-            game_state.set(MatchState::Ended);
+            game_state.set_if_different(MatchState::Ended);
             return;
         },
         MatchState::SouthTurn | MatchState::Idle => {
-            game_state.set(MatchState::SouthTurn);
+            game_state.set_if_different(MatchState::SouthTurn);
             return;
         },
         _ => {},
@@ -410,7 +375,7 @@ pub fn next_player(
     let skipped = skip_flags(skip_turn_query.iter().map(|t| &t.0));
     // 全员停牌 → 本轮结束
     if skipped.iter().all(|s| *s) {
-        game_state.set(MatchState::Ended);
+        game_state.set_if_different(MatchState::Ended);
         return;
     }
 
@@ -421,15 +386,18 @@ pub fn next_player(
             if current == MatchState::DealingSouth {
                 // 玩家座位：回到等待操作，让他自己决定继续要牌还是停牌，
                 // 不能替他把牌自动发到 5 张。
-                game_state.set(MatchState::SouthTurn);
+                game_state.set_if_different(MatchState::SouthTurn);
             } else {
                 // 机器人座位：直接再发一张，绕开状态机不变的问题。
                 deal_single_poker(
                     commands,
                     poker_query,
                     deck_query,
+                    deck_count,
                     deal_state,
                     game_state,
+                    stop_order,
+                    finish_query,
                     current,
                 );
             }
@@ -455,9 +423,9 @@ fn advance_to_next_active(
     let skipped = skip_flags(skip_turn_query.iter().map(|t| &t.0));
     match next_active_seat(from, &skipped) {
         // 玩家自己的座位用 SouthTurn 表示「等玩家操作」
-        Some(MatchState::DealingSouth) => game_state.set(MatchState::SouthTurn),
+        Some(MatchState::DealingSouth) => game_state.set_if_different(MatchState::SouthTurn),
         Some(seat) => game_state.set(seat),
-        None => game_state.set(MatchState::Ended),
+        None => game_state.set_if_different(MatchState::Ended),
     }
 }
 
@@ -465,33 +433,53 @@ pub fn deal_south(
     commands: Commands,
     poker_query: Query<(&PokerCard, &mut PokerCardStatus)>,
     deck_query: Query<(&mut Text, &DeckArea)>,
+    deck_count: ResMut<DeckCount>,
     game_state: ResMut<NextState<MatchState>>,
     deal_state: ResMut<NextState<DealPokerInMatch>>,
+    stop_order: ResMut<StopOrderCounter>,
+    finish_query: Query<&PlayerFinish>,
 ) {
-    deal_single_poker(commands, poker_query, deck_query, deal_state, game_state, MatchState::DealingSouth);
+    deal_single_poker(
+        commands,
+        poker_query,
+        deck_query,
+        deck_count,
+        deal_state,
+        game_state,
+        stop_order,
+        finish_query,
+        MatchState::DealingSouth,
+    );
 }
 
 fn deal_single_poker(
     mut commands: Commands,
     mut poker_query: Query<(&PokerCard, &mut PokerCardStatus)>,
-    deck_query: Query<(&mut Text, &DeckArea)>,
+    mut deck_query: Query<(&mut Text, &DeckArea)>,
+    mut deck_count: ResMut<DeckCount>,
     mut deal_state: ResMut<NextState<DealPokerInMatch>>,
     mut game_state: ResMut<NextState<MatchState>>,
+    mut stop_order: ResMut<StopOrderCounter>,
+    finish_query: Query<&PlayerFinish>,
     player: MatchState,
 ) {
+    // 先统计当前手牌，满手 / 空牌堆这两条兜底路径都要按真实点数补记成绩，
+    // 否则结算里会漏掉该座位，出现「闲家 10.5 仍输给没成绩的庄家」。
+    let (point, held) = hand_score_of(&poker_query, player);
+
     // 已经拿满 5 张就不再发牌。正常流程里上游（要牌守卫、满 5 张自动停牌）
-    // 已经拦住了，这里是兜底：万一被触发，也要保证轮转能继续走下去，不能卡死。
-    let mut held = 0usize;
-    for (_, status) in poker_query.iter() {
-        if let PokerCardStatus::OnHand(seat) = *status {
-            if seat == player {
-                held += 1;
-            }
-        }
-    }
+    // 已经拦住了，这里是兜底：记成绩 + 跳过，保证轮转能继续走下去，不能卡死。
     if is_full(held) {
+        record_finish(
+            &mut commands,
+            &mut stop_order,
+            &finish_query,
+            player,
+            point,
+            held,
+        );
         commands.spawn(SkipTurn(player));
-        deal_state.set(DealPokerInMatch::Deal);
+        deal_state.set_if_different(DealPokerInMatch::Deal);
         return;
     }
 
@@ -501,12 +489,24 @@ fn deal_single_poker(
         }
 
         *status = PokerCardStatus::OnHand(player);
-        update_deck_area(deck_query, true, -1);
+        deck_count.take_one();
+        write_deck_labels(&mut deck_query, &deck_count);
         show_poker_for_player(commands, player, card, deal_state);
 
         return;
     }
-    game_state.set(MatchState::Ended);
+
+    // 牌堆发空：用现有手牌补记成绩（0 张也记，保证每个参与座位都有结果），然后结束本轮。
+    record_finish(
+        &mut commands,
+        &mut stop_order,
+        &finish_query,
+        player,
+        point,
+        held,
+    );
+    commands.spawn(SkipTurn(player));
+    game_state.set_if_different(MatchState::Ended);
 }
 
 pub fn waiting_deal_south(mut game_state: ResMut<NextState<MatchState>>, skip_turn_query: Query<&SkipTurn>) {
@@ -516,9 +516,9 @@ pub fn waiting_deal_south(mut game_state: ResMut<NextState<MatchState>>, skip_tu
         return;
     }
     match next_active_seat(MatchState::DealingSouth, &skipped) {
-        Some(MatchState::DealingSouth) => game_state.set(MatchState::SouthTurn),
+        Some(MatchState::DealingSouth) => game_state.set_if_different(MatchState::SouthTurn),
         Some(seat) => game_state.set(seat),
-        None => game_state.set(MatchState::Ended),
+        None => game_state.set_if_different(MatchState::Ended),
     }
 }
 
@@ -529,6 +529,9 @@ pub fn deal_east(
     deal_state: ResMut<NextState<DealPokerInMatch>>,
     poker_query: Query<(&PokerCard, &mut PokerCardStatus)>,
     deck_query: Query<(&mut Text, &DeckArea)>,
+    deck_count: ResMut<DeckCount>,
+    stop_order: ResMut<StopOrderCounter>,
+    finish_query: Query<&PlayerFinish>,
 ) {
     let mut skip = false;
     for turn in skip_turn_query.iter() {
@@ -538,7 +541,17 @@ pub fn deal_east(
         }
     }
     if !skip {
-        deal_single_poker(commands, poker_query, deck_query, deal_state, game_state, MatchState::EastTurn);
+        deal_single_poker(
+            commands,
+            poker_query,
+            deck_query,
+            deck_count,
+            deal_state,
+            game_state,
+            stop_order,
+            finish_query,
+            MatchState::EastTurn,
+        );
         return;
     }
 
@@ -550,9 +563,12 @@ pub fn deal_north(
     commands: Commands,
     poker_query: Query<(&PokerCard, &mut PokerCardStatus)>,
     deck_query: Query<(&mut Text, &DeckArea)>,
+    deck_count: ResMut<DeckCount>,
     mut game_state: ResMut<NextState<MatchState>>,
     deal_state: ResMut<NextState<DealPokerInMatch>>,
     skip_turn_query: Query<&SkipTurn>,
+    stop_order: ResMut<StopOrderCounter>,
+    finish_query: Query<&PlayerFinish>,
 ) {
     let mut skip = false;
     for turn in skip_turn_query.iter() {
@@ -562,7 +578,17 @@ pub fn deal_north(
         }
     }
     if !skip {
-        deal_single_poker(commands, poker_query, deck_query, deal_state, game_state, MatchState::NorthTurn);
+        deal_single_poker(
+            commands,
+            poker_query,
+            deck_query,
+            deck_count,
+            deal_state,
+            game_state,
+            stop_order,
+            finish_query,
+            MatchState::NorthTurn,
+        );
         return;
     }
 
@@ -574,9 +600,12 @@ pub fn deal_west(
     commands: Commands,
     poker_query: Query<(&PokerCard, &mut PokerCardStatus)>,
     deck_query: Query<(&mut Text, &DeckArea)>,
+    deck_count: ResMut<DeckCount>,
     mut game_state: ResMut<NextState<MatchState>>,
     deal_state: ResMut<NextState<DealPokerInMatch>>,
     skip_turn_query: Query<&SkipTurn>,
+    stop_order: ResMut<StopOrderCounter>,
+    finish_query: Query<&PlayerFinish>,
     player_count: Res<MatchPlayerCount>,
 ) {
     let mut skip = false;
@@ -587,7 +616,17 @@ pub fn deal_west(
         }
     }
     if !skip && *player_count.into_inner() == MatchPlayerCount::Three {
-        deal_single_poker(commands, poker_query, deck_query, deal_state, game_state, MatchState::WestTurn);
+        deal_single_poker(
+            commands,
+            poker_query,
+            deck_query,
+            deck_count,
+            deal_state,
+            game_state,
+            stop_order,
+            finish_query,
+            MatchState::WestTurn,
+        );
         return;
     }
 
@@ -595,11 +634,33 @@ pub fn deal_west(
     advance_to_next_active(&mut game_state, &skip_turn_query, MatchState::WestTurn);
 }
 
+/// 统计某座位当前手牌的点数与张数。
+///
+/// 查询含 `&mut PokerCardStatus` 时也能只读遍历（发牌系统同帧要先算点再改状态）。
+fn hand_score_of(hand_query: &Query<(&PokerCard, &mut PokerCardStatus)>, seat: MatchState) -> (f32, usize) {
+    let mut point = 0.0f32;
+    let mut count = 0usize;
+    for (card, status) in hand_query.iter() {
+        if let PokerCardStatus::OnHand(owner) = *status {
+            if owner == seat {
+                point += card.point.point_type.point();
+                count += 1;
+            }
+        }
+    }
+    (point, count)
+}
+
 pub fn match_ended(
+    mut commands: Commands,
     mut poker_query: Query<(&PokerCard, &mut PokerCardStatus)>,
-    deck_query: Query<(&mut Text, &DeckArea)>,
+    mut deck_query: Query<(&mut Text, &DeckArea)>,
+    mut deck_count: ResMut<DeckCount>,
     finish_query: Query<&PlayerFinish>,
+    skip_query: Query<&SkipTurn>,
+    mut stop_order: ResMut<StopOrderCounter>,
     mut outcome: ResMut<MatchOutcome>,
+    mut beans: ResMut<SeatBeans>,
 ) {
     // 汇总本轮结果：同一位玩家只保留最早的一条记录（跨系统同帧重复记录时去重），
     // 再按停牌先后排序。
@@ -614,19 +675,52 @@ pub fn match_ended(
             None => finishes.push((finish.seat, finish.score)),
         }
     }
+
+    // 兜底：参与本局、仍拿着牌却没留下成绩的座位，按当前手牌补记。
+    // 否则「庄家还没记成绩就 Ended」会直接判庄家胜，闲家白赢。
+    // 未参与的座位（1/2 个对手时的空位）从开局就带 SkipTurn 且从未摸牌，跳过。
+    for seat in SEAT_ORDER {
+        if finishes.iter().any(|(s, _)| *s == seat) {
+            continue;
+        }
+        let (point, count) = hand_score_of(&poker_query, seat);
+        let never_played = count == 0 && skip_query.iter().any(|t| t.0 == seat);
+        if never_played {
+            continue;
+        }
+        record_finish(&mut commands, &mut stop_order, &finish_query, seat, point, count);
+        finishes.push((
+            seat,
+            SeatScore {
+                point,
+                card_count: count,
+                busted: is_bust(point),
+                stop_order: stop_order.next,
+            },
+        ));
+    }
     finishes.sort_by_key(|(_, score)| score.stop_order);
 
     let dealer_score = finishes.iter().find(|(seat, _)| *seat == DEALER_SEAT).map(|(_, score)| *score);
     let others: Vec<(MatchState, SeatScore)> =
         finishes.iter().filter(|(seat, _)| *seat != DEALER_SEAT).copied().collect();
 
-    // 庄家要击败所有闲家才算庄家胜
-    let winner = match dealer_score {
-        Some(dealer) => judge_match(&dealer, &others),
-        None => MatchWinner::Dealer,
-    };
+    // 庄家要击败所有闲家才算庄家胜。
+    // 庄家没有成绩时不再无条件判庄家胜——按 0 点 0 张参与比较，闲家可正常获胜。
+    let dealer = dealer_score.unwrap_or(SeatScore {
+        point: 0.0,
+        card_count: 0,
+        busted: false,
+        stop_order: u64::MAX,
+    });
+    let winner = judge_match(&dealer, &others);
+
+    // 豆子结算：庄家与每个闲家单独对赌一注，跨轮累计
+    let deltas = bean_deltas(&dealer, &others);
+    beans.apply(&deltas);
+
     outcome.winner = Some(winner);
-    outcome.text = build_outcome_text(&finishes, winner);
+    outcome.text = build_outcome_text(&finishes, winner, &deltas);
     println!("MATCH ENDED: {}", outcome.text);
 
     let mut to_used = 0;
@@ -639,7 +733,8 @@ pub fn match_ended(
         }
     }
     if to_used > 0 {
-        update_deck_area(deck_query, false, to_used);
+        deck_count.discard(to_used);
+        write_deck_labels(&mut deck_query, &deck_count);
     }
 }
 
@@ -649,12 +744,24 @@ pub fn match_ended(
 /// 撞在同一个系统里（Bevy 不允许两个可写的同一组件查询并存）。
 pub fn show_match_result(outcome: Res<MatchOutcome>, mut result_text_query: Query<(&mut Text, &MatchResultShown)>) {
     for (mut text, _shown) in result_text_query.iter_mut() {
-        text.sections[0].value = outcome.text.clone();
+        **text = outcome.text.clone();
     }
 }
 
-/// 生成结算文本
-fn build_outcome_text(finishes: &[(MatchState, SeatScore)], winner: MatchWinner) -> String {    let head = match winner {
+/// 刷新每位玩家面板上的豆子数（`SeatBeans` 变化后触发）。
+pub fn show_seat_beans(beans: Res<SeatBeans>, mut coin_text_query: Query<(&mut Text, &PlayerCoinShown)>) {
+    for (mut node, shown) in coin_text_query.iter_mut() {
+        **node = format!("{}{}", PLAYER_BEANS_TEXT, beans.of(shown.0));
+    }
+}
+
+/// 生成结算文本（附各家本轮豆子变动）
+fn build_outcome_text(
+    finishes: &[(MatchState, SeatScore)],
+    winner: MatchWinner,
+    deltas: &[i32; SEAT_ORDER.len()],
+) -> String {
+    let head = match winner {
         MatchWinner::Dealer => "庄家（你）胜".to_string(),
         MatchWinner::Seat(seat) => format!("{}胜", seat.short_name()),
     };
@@ -662,10 +769,16 @@ fn build_outcome_text(finishes: &[(MatchState, SeatScore)], winner: MatchWinner)
         .iter()
         .map(|(seat, score)| {
             let tag = if *seat == DEALER_SEAT { "（庄家）" } else { "" };
+            let delta = SEAT_ORDER
+                .iter()
+                .position(|s| s == seat)
+                .map(|idx| deltas[idx])
+                .unwrap_or(0);
+            let beans_text = if delta == 0 { String::new() } else { format!(" 豆{delta:+}") };
             if score.busted {
-                format!("{}{} {}点 爆点", seat.short_name(), tag, score.point)
+                format!("{}{} {}点 爆点{beans_text}", seat.short_name(), tag, score.point)
             } else {
-                format!("{}{} {}点 {}张", seat.short_name(), tag, score.point, score.card_count)
+                format!("{}{} {}点 {}张{beans_text}", seat.short_name(), tag, score.point, score.card_count)
             }
         })
         .collect::<Vec<_>>()
@@ -724,6 +837,7 @@ pub fn setup_match_seats(
     player_count: Res<MatchPlayerCount>,
     mut stop_order: ResMut<StopOrderCounter>,
     mut outcome: ResMut<MatchOutcome>,
+    mut beans: ResMut<SeatBeans>,
     mut game_state: ResMut<NextState<MatchState>>,
     mut deal_state: ResMut<NextState<DealPokerInMatch>>,
 ) {
@@ -735,9 +849,11 @@ pub fn setup_match_seats(
         &mut stop_order,
     );
     outcome.reset();
+    // 新对局：豆子重置回初始值（按 R 重开本轮不走这里，豆子跨轮累计）
+    beans.reset();
     // 上一局可能停在发牌中途，回到 End，避免吞掉下一次发牌
-    deal_state.set(DealPokerInMatch::End);
-    game_state.set(MatchState::SouthTurn);
+    deal_state.set_if_different(DealPokerInMatch::End);
+    game_state.set_if_different(MatchState::SouthTurn);
 }
 
 pub fn match_cleanup(
@@ -779,32 +895,19 @@ pub fn match_cleanup(
 
     // 清空各玩家的卡槽
     for (mut node, _slot, _type_flag) in type_text_query.iter_mut() {
-        node.sections[0].value = POKER_EMPTY_SLOT_TEXT.parse().unwrap();
+        **node = POKER_EMPTY_SLOT_TEXT.to_string();
     }
     for (mut node, _slot, _rank) in rank_text_query.iter_mut() {
-        node.sections[0].value = BLANK_STRING.parse().unwrap();
+        **node = BLANK_STRING.to_string();
     }
     // 清空各玩家的总点数
     for (mut node, _player) in player_point_query.iter_mut() {
-        node.sections[0].value = BLANK_STRING.parse().unwrap();
+        **node = BLANK_STRING.to_string();
     }
 
-    game_state.set(MatchState::SouthTurn);
+    game_state.set_if_different(MatchState::SouthTurn);
 }
 
-fn update_deck_area(mut deck_query: Query<(&mut Text, &DeckArea)>, deck_flag: bool, adder: i32) {
-    for (mut deck_text, area_flag) in deck_query.iter_mut() {
-        if (*area_flag == DeckArea::USED) == deck_flag {
-            continue;
-        }
-        let text = &deck_text.sections[0].value;
-        let current_count: i32 = text.split_whitespace().last().unwrap_or("0").parse().unwrap_or(0);
-        let new_count = current_count + adder;
-        deck_text.sections[0].value = format!("{} {}", text.trim_end_matches(char::is_numeric).trim(), new_count);
-
-        break;
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -820,6 +923,7 @@ mod tests {
             .init_state::<DealPokerInMatch>()
             .init_resource::<StopOrderCounter>()
             .init_resource::<MatchOutcome>()
+            .init_resource::<DeckCount>()
             .add_systems(OnEnter(DealPokerInMatch::Deal), display_pokers);
         app
     }
@@ -833,7 +937,7 @@ mod tests {
             type_slots.push(
                 world
                     .spawn((
-                        Text::from_section(POKER_EMPTY_SLOT_TEXT, TextStyle::default()),
+                        Text::new(POKER_EMPTY_SLOT_TEXT),
                         PokerCardTypeSlotWithIndex(index),
                         SinglePokerAreaSlot(owner),
                     ))
@@ -842,7 +946,7 @@ mod tests {
             rank_slots.push(
                 world
                     .spawn((
-                        Text::from_section(BLANK_STRING, TextStyle::default()),
+                        Text::new(BLANK_STRING),
                         PokerCardRankSlotWithIndex(index),
                         SinglePokerAreaSlot(owner),
                     ))
@@ -874,7 +978,7 @@ mod tests {
     }
 
     fn text_of(app: &mut App, entity: Entity) -> String {
-        app.world().entity(entity).get::<Text>().map(|t| t.sections[0].value.clone()).unwrap_or_default()
+        app.world().entity(entity).get::<Text>().map(|t| (**t).to_string()).unwrap_or_default()
     }
 
     fn skip_count(app: &mut App) -> usize {
@@ -889,7 +993,7 @@ mod tests {
         let (type_slots, rank_slots) = spawn_slots(&mut app, MatchState::DealingSouth);
         let point_entity = app
             .world_mut()
-            .spawn((Text::from_section(BLANK_STRING, TextStyle::default()), PlayerPointShown(MatchState::DealingSouth)))
+            .spawn((Text::new(BLANK_STRING), PlayerPointShown(MatchState::DealingSouth)))
             .id();
 
         build_hand(&mut app, MatchState::DealingSouth, &[10]);
@@ -920,7 +1024,7 @@ mod tests {
         spawn_slots(&mut app, MatchState::DealingSouth);
         let point_entity = app
             .world_mut()
-            .spawn((Text::from_section(BLANK_STRING, TextStyle::default()), PlayerPointShown(MatchState::DealingSouth)))
+            .spawn((Text::new(BLANK_STRING), PlayerPointShown(MatchState::DealingSouth)))
             .id();
 
         // 9 + 1 + 0.5 = 10.5，正好十点半
@@ -953,5 +1057,160 @@ mod tests {
 
         assert_eq!(text_of(&mut app, rank_slots[4]), "5");
         assert_eq!(skip_count(&mut app), 1, "拿满 5 张应停止要牌");
+    }
+
+    /// 庄家没有 PlayerFinish 时，不能再无条件判庄家胜。
+    /// 闲家若已 10.5 点，应判闲家胜。
+    #[test]
+    fn missing_dealer_finish_does_not_auto_dealer_win() {
+        use crate::rules::MatchWinner;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .init_state::<MatchState>()
+            .init_state::<DealPokerInMatch>()
+            .init_resource::<StopOrderCounter>()
+            .init_resource::<MatchOutcome>()
+            .init_resource::<SeatBeans>()
+            .init_resource::<DeckCount>()
+            .add_systems(OnEnter(MatchState::Ended), match_ended);
+
+        // 东家 10.5 点已停牌；庄家手上还捏着 7 点没记成绩
+        app.world_mut().spawn((
+            PlayerFinish {
+                seat: MatchState::EastTurn,
+                score: SeatScore {
+                    point: 10.5,
+                    card_count: 2,
+                    busted: false,
+                    stop_order: 1,
+                },
+            },
+        ));
+        app.world_mut().spawn((PokerCard::new(7, PokerSuiteEnum::Spade), PokerCardStatus::OnHand(MatchState::DealingSouth)));
+
+        app.world_mut().resource_mut::<NextState<MatchState>>().set(MatchState::Ended);
+        app.update();
+
+        let outcome = app.world().resource::<MatchOutcome>();
+        assert_eq!(
+            outcome.winner,
+            Some(MatchWinner::Seat(MatchState::EastTurn)),
+            "闲家 10.5 应胜过未停牌的庄家，不能默认庄家胜"
+        );
+    }
+
+    /// 一轮结束后豆子按「庄家 vs 每个闲家」逐对结算，跨轮累计，总和守恒。
+    #[test]
+    fn match_ended_settles_beans_pairwise() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .init_state::<MatchState>()
+            .init_state::<DealPokerInMatch>()
+            .init_resource::<StopOrderCounter>()
+            .init_resource::<MatchOutcome>()
+            .init_resource::<SeatBeans>()
+            .init_resource::<DeckCount>()
+            .add_systems(OnEnter(MatchState::Ended), match_ended);
+
+        // 南（庄家）9 点已停牌；东 10.5 赢庄家；北 3 点输庄家；西家未参与（空位）
+        for (seat, point, order) in [
+            (MatchState::DealingSouth, 9.0, 1u64),
+            (MatchState::EastTurn, 10.5, 2),
+            (MatchState::NorthTurn, 3.0, 3),
+        ] {
+            app.world_mut().spawn((
+                PlayerFinish {
+                    seat,
+                    score: SeatScore { point, card_count: 2, busted: false, stop_order: order },
+                },
+            ));
+        }
+        app.world_mut().spawn(SkipTurn(MatchState::WestTurn));
+
+        app.world_mut().resource_mut::<NextState<MatchState>>().set(MatchState::Ended);
+        app.update();
+
+        let beans = *app.world().resource::<SeatBeans>();
+        assert_eq!(beans.of(MatchState::DealingSouth), INITIAL_BEANS, "庄家赢北赔东，净 0");
+        assert_eq!(beans.of(MatchState::EastTurn), INITIAL_BEANS + ROUND_BET, "赢庄家的东家 +10");
+        assert_eq!(beans.of(MatchState::NorthTurn), INITIAL_BEANS - ROUND_BET, "输庄家的北家 -10");
+        assert_eq!(beans.beans.iter().sum::<i32>(), INITIAL_BEANS * 4, "豆子总和守恒");
+
+        // 结算文本带上各家的豆子变动
+        let text = app.world().resource::<MatchOutcome>().text.clone();
+        assert!(text.contains("豆+10"), "结算文本应包含东家的豆子变动：{text}");
+        assert!(text.contains("豆-10"), "结算文本应包含北家的豆子变动：{text}");
+    }
+
+    /// 按 R 重开本轮不清豆子；从菜单进入新对局才重置回初始值。
+    #[test]
+    fn restart_keeps_beans_but_new_game_resets_them() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, StatesPlugin))
+            .init_state::<AppState>()
+            .init_state::<MatchState>()
+            .init_state::<DealPokerInMatch>()
+            .init_resource::<StopOrderCounter>()
+            .init_resource::<MatchOutcome>()
+            .init_resource::<SeatBeans>()
+            .init_resource::<DeckCount>()
+            .insert_resource(MatchPlayerCount::Two)
+            .add_systems(OnEnter(MatchState::Ended), match_ended)
+            .add_systems(OnEnter(MatchState::Idle), match_cleanup)
+            .add_systems(OnEnter(AppState::Game), setup_match_seats);
+
+        // 先记一轮：东 10.5 赢庄家 → 东 +10、南 -10
+        app.world_mut().spawn((
+            PlayerFinish {
+                seat: MatchState::EastTurn,
+                score: SeatScore { point: 10.5, card_count: 2, busted: false, stop_order: 1 },
+            },
+        ));
+        app.world_mut().resource_mut::<NextState<MatchState>>().set(MatchState::Ended);
+        app.update();
+        let after_round = *app.world().resource::<SeatBeans>();
+        assert_eq!(after_round.of(MatchState::EastTurn), INITIAL_BEANS + ROUND_BET);
+
+        // 按 R → OnEnter(Idle) → match_cleanup：豆子保持不变
+        app.world_mut().resource_mut::<NextState<MatchState>>().set(MatchState::Idle);
+        app.update();
+        assert_eq!(
+            *app.world().resource::<SeatBeans>(),
+            after_round,
+            "按 R 重开本轮不应清零豆子"
+        );
+
+        // 从菜单开新局 → OnEnter(Game) → setup_match_seats：重置回初始值
+        app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::Game);
+        app.update();
+        assert_eq!(
+            *app.world().resource::<SeatBeans>(),
+            SeatBeans::default(),
+            "新对局应把豆子重置回初始值"
+        );
+    }
+
+    /// 牌堆 / 废牌堆文案从 DeckCount / 牌状态同步，不再从 UI 文本反推。
+    #[test]
+    fn deck_labels_sync_from_card_statuses() {
+        let mut app = test_app();
+        app.add_systems(Update, update_stage);
+
+        for _ in 0..3 {
+            app.world_mut().spawn((PokerCard::new(1, PokerSuiteEnum::Spade), PokerCardStatus::OnTable));
+        }
+        for _ in 0..2 {
+            app.world_mut().spawn((PokerCard::new(2, PokerSuiteEnum::Spade), PokerCardStatus::Used));
+        }
+        let avail_entity = app.world_mut().spawn((Text::new("stale"), DeckArea::AVAIL)).id();
+        let used_entity = app.world_mut().spawn((Text::new("stale"), DeckArea::USED)).id();
+
+        app.update();
+
+        assert_eq!(text_of(&mut app, avail_entity), "牌堆 3");
+        assert_eq!(text_of(&mut app, used_entity), "已弃牌 2");
+        let deck_count = *app.world().resource::<DeckCount>();
+        assert_eq!((deck_count.avail, deck_count.used), (3, 2));
     }
 }

@@ -69,6 +69,7 @@ fn game_app(player_count: MatchPlayerCount) -> App {
         .init_resource::<InputRequest>()
         .init_resource::<StopOrderCounter>()
         .init_resource::<MatchOutcome>()
+        .init_resource::<DeckCount>()
         .add_systems(Startup, create_deck)
         .add_plugins(game_plugin)
         .add_systems(Update, player_input.before(game_key_input).run_if(in_state(AppState::Game)));
@@ -290,6 +291,78 @@ fn round_produces_a_winner_and_a_result_text() {
     assert!(outcome.winner.is_some(), "一轮结束后应产生赢家");
     assert!(!outcome.text.is_empty(), "应生成结算文本：{}", outcome.text);
     println!("结算文本：{}", outcome.text);
+}
+
+#[test]
+fn beans_accumulate_across_rounds_and_reset_on_new_game() {
+    let mut app = game_app(MatchPlayerCount::Two);
+    play_round(&mut app, 3000);
+
+    // 第一轮：庄家与每个参与的闲家逐对结算，豆子只在玩家间转移
+    let beans_after_round1 = *app.world().resource::<SeatBeans>();
+    assert_eq!(
+        beans_after_round1.beans.iter().sum::<i32>(),
+        INITIAL_BEANS * 4,
+        "结算后豆子总和应守恒"
+    );
+    assert!(
+        beans_after_round1.beans.iter().any(|&b| b != INITIAL_BEANS),
+        "一轮结束后应至少有一家的豆子发生变化"
+    );
+    assert!(
+        beans_after_round1
+            .beans
+            .iter()
+            .all(|&b| (b - INITIAL_BEANS) % ROUND_BET == 0),
+        "豆子变动应是注额的整数倍"
+    );
+
+    // 按 R 重开本轮：豆子不清零（跨轮累计），重开后接着打完第二轮
+    app.world_mut().resource_mut::<InputRequest>().restart = true;
+    app.update();
+    app.world_mut().resource_mut::<InputRequest>().restart = false;
+    app.update();
+    assert_eq!(
+        *app.world().resource::<SeatBeans>(),
+        beans_after_round1,
+        "按 R 重开不应清零豆子"
+    );
+
+    let mut frames = 0;
+    while frames < 3000 {
+        frames += 1;
+        app.update();
+        if *app.world().resource::<State<MatchState>>().get() == MatchState::Ended {
+            break;
+        }
+    }
+    assert_eq!(
+        *app.world().resource::<State<MatchState>>().get(),
+        MatchState::Ended,
+        "第二轮应在有限帧内结束"
+    );
+    let beans_after_round2 = *app.world().resource::<SeatBeans>();
+    assert_eq!(
+        beans_after_round2.beans.iter().sum::<i32>(),
+        INITIAL_BEANS * 4,
+        "第二轮结算后豆子总和仍应守恒"
+    );
+    assert_ne!(
+        beans_after_round2, beans_after_round1,
+        "第二轮结算后豆子应有新的变动（累计生效）"
+    );
+
+    // 从菜单开新对局：豆子重置回初始值
+    app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::Menu);
+    app.update();
+    app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::Game);
+    app.update();
+    app.update();
+    assert_eq!(
+        *app.world().resource::<SeatBeans>(),
+        SeatBeans::default(),
+        "新对局应把豆子重置回初始值"
+    );
 }
 
 #[test]

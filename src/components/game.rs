@@ -140,9 +140,9 @@ impl std::fmt::Display for PokerReducedPoint {
     }
 }
 
-/// 比赛豆子
-#[derive(Component)]
-pub struct MatchCoin;
+/// 某位玩家面板上的豆子文本（数值来自 `SeatBeans` 资源，结算后刷新）
+#[derive(Component, Debug)]
+pub struct PlayerCoinShown(pub MatchState);
 
 #[derive(Component, PartialEq, Eq)]
 pub enum DeckArea {

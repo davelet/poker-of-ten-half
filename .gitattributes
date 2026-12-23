@@ -1,0 +1,2 @@
+# Windows 批处理必须是 CRLF，否则 cmd 解析多字节字符与括号块时会把行拆断
+*.bat text eol=crlf

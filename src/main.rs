@@ -27,7 +27,7 @@ fn main() {
     {
         panic::set_hook(Box::new(move |panic_info| {
             eprintln!("应用发生了错误: {}", panic_info);
-            unsafe { PANIC_FLAG = true };
+            let _ = PANIC_FLAG.set(true);
         }));
     }
     App::new()
@@ -45,20 +45,20 @@ fn main() {
         .init_resource::<constants::PanicState>()
         .init_resource::<StopOrderCounter>()
         .init_resource::<MatchOutcome>()
+        .init_resource::<DeckCount>()
         .init_state::<AppState>()
-        .enable_state_scoped_entities::<AppState>() // Enable StateScoped components for better cleanup
         .add_systems(Startup, setup)
         .add_systems(Update, check_panic_and_switch_state)
         .run();
 }
 
 fn check_panic_and_switch_state(
-    state: ResMut<State<AppState>>, 
+    state: Res<State<AppState>>, 
     mut next_state: ResMut<NextState<AppState>>,
     panic_state: Res<constants::PanicState>,
 ) {
     // Check both new resource-based approach and legacy unsafe global for compatibility
-    let panic_flag = panic_state.flag || unsafe { PANIC_FLAG };
+    let panic_flag = panic_state.flag || PANIC_FLAG.get().copied().unwrap_or(false);
     if panic_flag && *state.get() != AppState::Panic {
         println!("panic set");
         next_state.set(AppState::Panic);

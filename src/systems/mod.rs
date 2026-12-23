@@ -12,6 +12,7 @@ pub mod prelude {
 
 pub fn despawn_screen<T: Component>(to_despawn: Query<Entity, With<T>>, mut commands: Commands) {
     for entity in &to_despawn {
-        commands.entity(entity).despawn_recursive();
+        // 0.16 起 despawn 默认递归，despawn_recursive 已被移除
+        commands.entity(entity).despawn();
     }
 }

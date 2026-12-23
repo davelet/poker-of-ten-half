@@ -1,60 +1,57 @@
-use bevy::{color::palettes::css::*, math::bool, prelude::*};
+use bevy::picking::hover::Hovered;
+use bevy::ui_widgets::Button;
+use bevy::{color::palettes::css::*, prelude::*};
 
-use crate::{components::prelude::*, constants::*, HanTextStyle, MatchState, resources::MatchPlayerCount};
+use crate::{components::prelude::*, constants::*, resources::MatchPlayerCount, HanTextStyle, MatchState};
 
-pub fn place_stage(parent: &mut ChildBuilder, player_count: &MatchPlayerCount) {
+use crate::rules::INITIAL_BEANS;
+
+pub fn place_stage(parent: &mut ChildSpawnerCommands, player_count: &MatchPlayerCount) {
     parent
-        .spawn(NodeBundle {
-            style: Style {
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
+        .spawn((
+            Node {
+                width: percent(100.0),
+                flex_grow: 1.0,
                 align_items: AlignItems::Center,
                 flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::Center,
-                padding: UiRect::all(Val::Px(10.0)),
+                padding: UiRect::all(px(10.0)),
                 ..default()
             },
-            background_color: LIGHT_CYAN.into(),
-            ..default()
-        })
+            BackgroundColor(Color::Srgba(LIGHT_CYAN)),
+        ))
         .with_children(|parent| {
             // 三行布局：对面、中、自己。其中中间的包括左边、中桌、右边
-            place_north_line(parent, player_count);
+            place_north_line(parent);
             place_center_line(parent, player_count);
             place_south_line(parent);
         });
 }
 
-fn place_north_line(parent: &mut ChildBuilder, player_count: &MatchPlayerCount) {
+fn place_north_line(parent: &mut ChildSpawnerCommands) {
     parent
-        .spawn(NodeBundle {
-            style: Style {
-                width: Val::Percent(100.0),
-                height: Val::Percent(30.0),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
+        .spawn(Node {
+            width: percent(100.0),
+            height: percent(30.0),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            flex_direction: FlexDirection::Column,
             ..default()
         })
         .with_children(|parent| {
             spawn_player(parent, MEDIUM_PURPLE, FlexDirection::Column, MatchState::NorthTurn, true);
         });
 }
+
 // 中间的包括左边、中桌、右边
-fn place_center_line(parent: &mut ChildBuilder, player_count: &MatchPlayerCount) {
+fn place_center_line(parent: &mut ChildSpawnerCommands, player_count: &MatchPlayerCount) {
     parent
-        .spawn(NodeBundle {
-            style: Style {
-                width: Val::Percent(100.0),
-                height: Val::Percent(40.0),
-                align_items: AlignItems::Center,
-                margin: UiRect::all(Val::Px(10.0)),
-                justify_content: JustifyContent::Center,
-                // flex_direction: FlexDirection::Column,
-                ..default()
-            },
+        .spawn(Node {
+            width: percent(100.0),
+            height: percent(40.0),
+            align_items: AlignItems::Center,
+            margin: UiRect::all(px(10.0)),
+            justify_content: JustifyContent::Center,
             ..default()
         })
         .with_children(|parent| {
@@ -71,148 +68,143 @@ fn place_center_line(parent: &mut ChildBuilder, player_count: &MatchPlayerCount)
 }
 
 // 中间拍桌，未发的和已弃的
-fn setup_deck_stage(parent: &mut ChildBuilder) {
+fn setup_deck_stage(parent: &mut ChildSpawnerCommands) {
     parent
-        .spawn(NodeBundle {
-            style: Style {
-                width: Val::Percent(40.0),
-                height: Val::Percent(100.0),
+        .spawn((
+            Node {
+                width: percent(40.0),
+                height: percent(100.0),
+                flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
-                margin: UiRect::all(Val::Px(10.0)),
+                margin: UiRect::all(px(10.0)),
                 ..default()
             },
-            background_color: WHITE.into(),
-            ..default()
-        })
+            BackgroundColor(Color::Srgba(WHITE)),
+        ))
         .with_children(|parent| {
             parent
-                .spawn(NodeBundle {
-                    style: Style {
-                        width: Val::Percent(90.0),
-                        height: Val::Percent(40.0),
+                .spawn((
+                    Node {
+                        width: percent(90.0),
+                        height: percent(36.0),
                         align_items: AlignItems::Center,
                         justify_content: JustifyContent::Center,
-                        margin: UiRect::all(Val::Px(30.0)),
+                        margin: UiRect::all(px(12.0)),
                         ..default()
                     },
-                    background_color: LIGHT_SEA_GREEN.into(),
-                    ..default()
-                })
+                    BackgroundColor(Color::Srgba(LIGHT_SEA_GREEN)),
+                ))
                 .with_children(|parent| {
-                    parent
-                        .spawn(TextBundle::from_section(
-                            POKER_DECK_AVAILABLE_TEXT,
-                            HanTextStyle::default().with_color(bevy::prelude::Color::Srgba(BLACK)).with_font_size(60.0).get_style(),
-                        ))
-                        .insert(DeckArea::AVAIL);
+                    parent.spawn((
+                        HanTextStyle::default().with_color(Color::BLACK).with_font_size(48.0).text(POKER_DECK_AVAILABLE_TEXT),
+                        DeckArea::AVAIL,
+                    ));
                 });
 
             parent
-                .spawn(NodeBundle {
-                    style: Style {
-                        width: Val::Percent(60.0),
-                        height: Val::Percent(40.0),
+                .spawn((
+                    Node {
+                        width: percent(70.0),
+                        height: percent(36.0),
                         align_items: AlignItems::Center,
                         justify_content: JustifyContent::Center,
-                        margin: UiRect::all(Val::Px(30.0)),
+                        margin: UiRect::all(px(12.0)),
                         ..default()
                     },
-                    background_color: LIGHT_SKY_BLUE.into(),
-                    ..default()
-                })
+                    BackgroundColor(Color::Srgba(LIGHT_SKY_BLUE)),
+                ))
                 .with_children(|parent| {
-                    parent
-                        .spawn(TextBundle::from_section(
-                            POKER_USED_TEXT,
-                            HanTextStyle::default().with_color(bevy::prelude::Color::Srgba(BLACK)).with_font_size(30.0).get_style(),
-                        ))
-                        .insert(DeckArea::USED);
+                    parent.spawn((
+                        HanTextStyle::default().with_color(Color::BLACK).with_font_size(26.0).text(POKER_USED_TEXT),
+                        DeckArea::USED,
+                    ));
                 });
 
             // 结算结果：每轮结束后由 match_ended 写入
-            parent
-                .spawn(TextBundle::from_section(
-                    BLANK_STRING,
-                    HanTextStyle::default()
-                        .with_color(bevy::prelude::Color::Srgba(BLACK))
-                        .with_font_size(18.0)
-                        .get_style(),
-                ))
-                .insert(MatchResultShown);
+            parent.spawn((
+                HanTextStyle::default().with_color(Color::BLACK).with_font_size(16.0).text(BLANK_STRING),
+                MatchResultShown,
+            ));
         });
 }
 
-fn place_south_line(parent: &mut ChildBuilder) {
+fn place_south_line(parent: &mut ChildSpawnerCommands) {
     parent
-        .spawn(NodeBundle {
-            style: Style {
-                width: Val::Percent(100.0),
-                height: Val::Percent(30.0),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
+        .spawn(Node {
+            width: percent(100.0),
+            height: percent(30.0),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
             ..default()
         })
         .with_children(|parent| {
-            let style = HanTextStyle::default().with_color(bevy::prelude::Color::Srgba(BLACK)).with_font_size(30.0).get_style();
-            spawn_game_button(parent, FlexDirection::RowReverse, style.clone(), RENEW_GAME_BUTTON_TEXT, ButtonOnGamePage::RenewGameButton);
+            let style = HanTextStyle::default().with_color(Color::BLACK).with_font_size(26.0);
+            spawn_game_button(
+                parent,
+                FlexDirection::RowReverse,
+                &style,
+                RENEW_GAME_BUTTON_TEXT,
+                ButtonOnGamePage::RenewGameButton,
+                28.0,
+            );
 
             spawn_player(parent, LIGHT_CORAL, FlexDirection::ColumnReverse, MatchState::DealingSouth, true);
 
             parent
-                .spawn(NodeBundle {
-                    style: Style {
-                        width: Val::Percent(30.0),
-                        height: Val::Percent(100.0),
-                        flex_direction: FlexDirection::ColumnReverse,
-                        margin: UiRect::all(Val::Px(10.0)),
-                        ..default()
-                    },
+                .spawn(Node {
+                    width: percent(32.0),
+                    height: percent(100.0),
+                    flex_direction: FlexDirection::ColumnReverse,
+                    margin: UiRect::all(px(8.0)),
                     ..default()
                 })
                 .with_children(|parent| {
-                    spawn_game_button(parent, FlexDirection::Row, style.clone(), DEAL_POKER_BUTTON_TEXT, ButtonOnGamePage::DealPokerButton);
-                    spawn_game_button(
-                        parent,
-                        FlexDirection::Row,
-                        style.clone(),
-                        STOP_DEALING_BUTTON_TEXT,
-                        ButtonOnGamePage::StopDealingButton,
-                    );
+                    spawn_game_button(parent, FlexDirection::Row, &style, DEAL_POKER_BUTTON_TEXT, ButtonOnGamePage::DealPokerButton, 100.0);
+                    spawn_game_button(parent, FlexDirection::Row, &style, STOP_DEALING_BUTTON_TEXT, ButtonOnGamePage::StopDealingButton, 100.0);
                 });
         });
 }
 
-fn spawn_player(parent: &mut ChildBuilder, bg_color: Srgba, flex_direction: FlexDirection, turn: MatchState, has_content: bool) {
+fn spawn_player(
+    parent: &mut ChildSpawnerCommands,
+    bg_color: Srgba,
+    flex_direction: FlexDirection,
+    turn: MatchState,
+    has_content: bool,
+) {
     let side_position = turn == MatchState::EastTurn || turn == MatchState::WestTurn;
     parent
-        .spawn(NodeBundle {
-            style: Style {
-                width: Val::Percent(if side_position { 30.0 } else { 40.0 }),
-                height: Val::Percent(100.0),
+        .spawn((
+            Node {
+                width: percent(if side_position { 30.0 } else { 40.0 }),
+                height: percent(100.0),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 flex_direction,
                 ..default()
             },
-            background_color: bg_color.into(),
-            ..default()
-        })
+            BackgroundColor(Color::Srgba(bg_color)),
+        ))
         .with_children(|parent| {
-            let style = HanTextStyle::default().with_color(bevy::prelude::Color::Srgba(BLACK)).with_font_size(20.0).get_style();
+            let style = HanTextStyle::default().with_color(Color::BLACK).with_font_size(20.0);
             if has_content {
                 // 庄家就是玩家自己（南家），界面上要标出来
                 let dealer_tag = if turn == MatchState::DealingSouth { "（庄家）" } else { "" };
-                parent.spawn(TextBundle::from_section(
-                    format!("{}{}{}", PLAYER_PLOT_TEXT, generate_player_name(&turn), dealer_tag),
-                    style.clone(),
+                parent.spawn(
+                    style
+                        .clone()
+                        .text(format!("{}{}{}", PLAYER_PLOT_TEXT, generate_player_name(&turn), dealer_tag)),
+                );
+                // 豆子数值由 `SeatBeans` 资源驱动，这里只写初始值；
+                // 结算后 `show_seat_beans` 会刷新这张文本
+                parent.spawn((
+                    style.clone().text(format!("{}{}", PLAYER_BEANS_TEXT, INITIAL_BEANS)),
+                    PlayerCoinShown(turn),
                 ));
-                parent.spawn(TextBundle::from_section("豆子100", style.clone()));
                 spawn_cards(parent, &turn);
             } else {
-                parent.spawn(TextBundle::from_section("Nobody", style));
+                parent.spawn(style.text("Nobody"));
             }
         });
 }
@@ -228,85 +220,90 @@ fn generate_player_name(turn: &MatchState) -> String {
 }
 
 fn spawn_game_button(
-    parent: &mut ChildBuilder,
+    parent: &mut ChildSpawnerCommands,
     flex_direction: FlexDirection,
-    style: TextStyle,
+    style: &HanTextStyle,
     text: &str,
     button_on_game_page: ButtonOnGamePage,
+    width_pct: f32,
 ) {
     parent
-        .spawn(NodeBundle {
-            style: Style { width: Val::Percent(30.0), flex_direction, margin: UiRect::all(Val::Px(10.0)), ..default() },
-            ..default()
-        })
+        .spawn(Node { width: percent(width_pct), flex_direction, margin: UiRect::all(px(8.0)), ..default() })
         .with_children(|parent| {
             parent
-                .spawn(NodeBundle {
-                    style: Style { height: Val::Percent(100.0), flex_direction: FlexDirection::ColumnReverse, ..default() },
-                    ..default()
-                })
+                .spawn(Node { height: percent(100.0), flex_direction: FlexDirection::ColumnReverse, ..default() })
                 .with_children(|parent| {
-                    parent.spawn((ButtonBundle::default(), button_on_game_page)).with_children(|parent| {
-                        parent.spawn(TextBundle::from_section(text, style.clone()));
-                    });
+                    parent
+                        .spawn((
+                            Button,
+                            Hovered::default(),
+                            Node::default(),
+                            BackgroundColor(Color::NONE),
+                            ButtonColors::new(
+                                Color::NONE,
+                                Color::Srgba(LIGHT_SEA_GREEN),
+                                Color::Srgba(DARK_SEA_GREEN),
+                            ),
+                            button_on_game_page,
+                        ))
+                        .with_children(|parent| {
+                            parent.spawn(style.text(text));
+                        });
                 });
         });
 }
 
-fn spawn_cards(parent: &mut ChildBuilder, turn: &MatchState) {
-    let style = HanTextStyle::default().with_color(bevy::prelude::Color::Srgba(BLACK)).with_font_size(26.0).get_style();
+fn spawn_cards(parent: &mut ChildSpawnerCommands, turn: &MatchState) {
+    let style = HanTextStyle::default().with_color(Color::BLACK).with_font_size(26.0);
     parent
-        .spawn(NodeBundle {
-            style: Style { width: Val::Percent(80.0), height: Val::Percent(50.0), ..default() },
-            background_color: WHITE.into(),
-            ..default()
-        })
+        .spawn((
+            Node { width: percent(80.0), height: percent(50.0), ..default() },
+            BackgroundColor(Color::Srgba(WHITE)),
+        ))
         .with_children(|parent| {
-            for idx in 1..=5 {
+            for idx in 1..=5u8 {
                 parent
-                    .spawn(NodeBundle {
-                        style: Style {
-                            width: Val::Percent(20.0),
-                            margin: UiRect::all(Val::Percent(4.0)),
+                    .spawn((
+                        Node {
+                            width: percent(20.0),
+                            margin: UiRect::all(percent(4.0)),
                             flex_direction: FlexDirection::Column,
+                            border: UiRect::all(px(1.0)),
                             ..default()
                         },
-                        border_color: BLACK.into(),
-                        background_color: DARK_OLIVEGREEN.into(),
-                        ..default()
-                    })
+                        BorderColor::all(Color::Srgba(BLACK)),
+                        BackgroundColor(Color::Srgba(DARK_OLIVEGREEN)),
+                    ))
                     .with_children(|parent| {
-                        parent.spawn(NodeBundle { ..default() }).with_children(|parent| {
-                            parent.spawn((
-                                TextBundle { text: Text::from_section(POKER_EMPTY_SLOT_TEXT, style.clone()), ..default() },
-                                PokerCardTypeSlotWithIndex(idx),
-                                SinglePokerAreaSlot(turn.clone()),
-                            ));
-                            parent.spawn((
-                                TextBundle { text: Text::from_section(BLANK_STRING, style.clone()), ..default() },
-                                PokerCardRankSlotWithIndex(idx),
-                                SinglePokerAreaSlot(turn.clone()),
-                            ));
-                        });
+                        parent
+                            .spawn(Node::default())
+                            .with_children(|parent| {
+                                parent.spawn((
+                                    style.text(POKER_EMPTY_SLOT_TEXT),
+                                    PokerCardTypeSlotWithIndex(idx),
+                                    SinglePokerAreaSlot(*turn),
+                                ));
+                                parent.spawn((
+                                    style.text(BLANK_STRING),
+                                    PokerCardRankSlotWithIndex(idx),
+                                    SinglePokerAreaSlot(*turn),
+                                ));
+                            });
                     });
             }
         });
     parent
-        .spawn(NodeBundle {
-            style: Style { width: Val::Percent(80.0), height: Val::Percent(30.0), align_items: AlignItems::Center, ..default() },
-            background_color: LIGHT_CYAN.into(),
-            ..default()
-        })
+        .spawn((
+            Node { width: percent(80.0), height: percent(30.0), align_items: AlignItems::Center, ..default() },
+            BackgroundColor(Color::Srgba(LIGHT_CYAN)),
+        ))
         .with_children(|parent| {
             parent
-                .spawn(NodeBundle {
-                    style: Style { width: Val::Percent(60.0), margin: UiRect::horizontal(Val::Percent(25.0)), ..default() },
-                    ..default()
-                })
+                .spawn(Node { width: percent(60.0), margin: UiRect::horizontal(percent(25.0)), ..default() })
                 .with_children(|parent| {
-                    let style = TextStyle { font_size: 30.0, ..style };
-                    parent.spawn(TextBundle::from_section(TOTAL_POINT_TEXT, style.clone()));
-                    parent.spawn((TextBundle::from_section(BLANK_STRING, style.clone()), PlayerPointShown(turn.clone())));
+                    let style = style.clone().with_font_size(30.0);
+                    parent.spawn(style.text(TOTAL_POINT_TEXT));
+                    parent.spawn((style.text(BLANK_STRING), PlayerPointShown(*turn)));
                 });
         });
 }

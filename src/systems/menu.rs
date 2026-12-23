@@ -1,19 +1,19 @@
+use bevy::picking::hover::Hovered;
+use bevy::ui::Pressed;
+use bevy::ui_widgets::Button;
 use bevy::{color::palettes::css::*, prelude::*};
 
-use crate::{components::prelude::*, constants::*, resources::prelude::*, AppState, HanTextStyle, IconLoader};
+use crate::{components::prelude::*, constants::*, resources::prelude::*, AppState};
 
 pub fn show_menu(mut commands: Commands, player_count: Res<MatchPlayerCount>) {
     commands
         .spawn((
-            NodeBundle {
-                style: Style {
-                    width: Val::Percent(100.0),
-                    height: Val::Percent(100.0),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::Center,
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
+            Node {
+                width: percent(100.0),
+                height: percent(100.0),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                flex_direction: FlexDirection::Column,
                 ..default()
             },
             OnMenuScreen,
@@ -27,191 +27,161 @@ pub fn show_menu(mut commands: Commands, player_count: Res<MatchPlayerCount>) {
         });
 }
 
-fn place_buttons(parent: &mut ChildBuilder, player_count: &MatchPlayerCount) {
+/// 菜单里的一颗按钮：统一的尺寸、三态配色与标签组件。
+fn spawn_menu_button(
+    parent: &mut ChildSpawnerCommands,
+    label: impl Into<String>,
+    font_size: f32,
+    tag: ButtonOnMenuPage,
+    colors: ButtonColors,
+    margin: UiRect,
+) {
+    let style = HanTextStyle::default().with_color(TEXT_COLOR).with_font_size(font_size);
     parent
-        .spawn(NodeBundle {
-            style: Style {
+        .spawn((
+            Button,
+            Hovered::default(),
+            Node {
+                width: px(220.0),
                 flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
-                margin: UiRect::all(Val::Px(20.0)),
+                margin,
                 ..default()
             },
+            BackgroundColor(colors.normal),
+            colors,
+            tag,
+        ))
+        .with_children(|parent| {
+            parent.spawn(style.text(label));
+        });
+}
+
+fn place_buttons(parent: &mut ChildSpawnerCommands, player_count: &MatchPlayerCount) {
+    parent
+        .spawn(Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            margin: UiRect::all(px(12.0)),
             ..default()
         })
         .with_children(|p| {
             // 第一行：玩家数量选择
-            p.spawn((ButtonBundle {
-                style: Style {
-                    width: Val::Px(250.0),
-                    flex_direction: FlexDirection::Column,
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    margin: UiRect::bottom(Val::Px(20.0)),
-                    ..Default::default()
-                },
-                background_color: DARK_GREY.into(),
-                ..Default::default()
-            },
-            ButtonOnMenuPage::PlayerCountButton,
-            ))
-            .with_children(|parent| {
-                parent.spawn(TextBundle::from_section(
-                    format!("对手数量: {}(P)", player_count.as_str()),
-                    HanTextStyle::default().with_color(TEXT_COLOR).with_font_size(30.0).get_style(),
-                ));
-            });
+            spawn_menu_button(
+                p,
+                format!("对手数量: {}(P)", player_count.count()),
+                26.0,
+                ButtonOnMenuPage::PlayerCountButton,
+                ButtonColors::new(Color::Srgba(DARK_GREY), START_BUTTON_HOVER_COLOR.0, Color::Srgba(DARK_GREY)),
+                UiRect::bottom(px(12.0)),
+            );
 
             // 第二行：开始游戏
-            p.spawn((
-                ButtonBundle {
-                    style: Style {
-                        width: Val::Px(250.0),
-                        flex_direction: FlexDirection::Column,
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        ..Default::default()
-                    },
-                    background_color: START_BUTTON_NORMAL_COLOR,
-                    ..Default::default()
-                },
+            spawn_menu_button(
+                p,
+                START_BUTTON_TEXT,
+                34.0,
                 ButtonOnMenuPage::StartGameButton,
-            ))
-            .with_children(|parent| {
-                parent.spawn(TextBundle::from_section(
-                    START_BUTTON_TEXT,
-                    HanTextStyle::default().with_color(TEXT_COLOR).with_font_size(40.0).get_style(),
-                ));
-            });
+                ButtonColors::new(START_BUTTON_NORMAL_COLOR.0, START_BUTTON_HOVER_COLOR.0, START_BUTTON_HOVER_COLOR.0),
+                UiRect::default(),
+            );
 
-            p.spawn((
-                ButtonBundle {
-                    style: Style {
-                        width: Val::Px(250.0),
-                        flex_direction: FlexDirection::Column,
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        margin: UiRect::top(Val::Px(20.0)),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                },
+            // 第三行：退出程序
+            spawn_menu_button(
+                p,
+                EXIT_BUTTON_TEXT,
+                34.0,
                 ButtonOnMenuPage::ExitGameButton,
-            ))
-            .with_children(|parent| {
-                parent.spawn(TextBundle::from_section(
-                    EXIT_BUTTON_TEXT,
-                    HanTextStyle::default().with_color(TEXT_COLOR).with_font_size(40.0).get_style(),
-                ));
-            });
-        });
-}
-fn place_image(parent: &mut ChildBuilder) {
-    parent.spawn(ImageBundle {
-        style: Style { width: Val::Px(350.0), ..default() },
-        image: IconLoader::default().get_image(),
-        ..default()
-    });
-}
-
-fn place_title(parent: &mut ChildBuilder) {
-    parent
-        .spawn(NodeBundle {
-            style: Style { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() },
-            background_color: bevy::color::palettes::css::DARK_GREEN.into(),
-            ..default()
-        })
-        .with_children(|parent| {
-            parent.spawn(
-                TextBundle::from_section(MENU_TITLE, HanTextStyle::default().with_color(TEXT_COLOR).with_font_size(80.0).get_style())
-                    .with_style(Style { margin: UiRect::all(Val::Px(20.0)), ..default() }),
+                ButtonColors::new(Color::NONE, Color::Srgba(DARK_GREY), Color::Srgba(DARK_GREY)),
+                UiRect::top(px(12.0)),
             );
         });
 }
 
-pub fn menu_action(
-    mut interaction_query: Query<(&Interaction, &mut BackgroundColor, &ButtonOnMenuPage), (Changed<Interaction>, With<Button>)>,
-    mut app_exit_events: EventWriter<AppExit>,
-    mut game_state: ResMut<NextState<AppState>>,
+fn place_image(parent: &mut ChildSpawnerCommands) {
+    parent.spawn((IconLoader::default().get_image(), Node { width: px(240.0), ..default() }));
+}
+
+fn place_title(parent: &mut ChildSpawnerCommands) {
+    let style = HanTextStyle::default().with_color(TEXT_COLOR).with_font_size(64.0);
+    parent
+        .spawn((Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() }, BackgroundColor(Color::Srgba(DARK_GREEN))))
+        .with_children(|parent| {
+            parent.spawn((style.text(MENU_TITLE), Node { margin: UiRect::all(px(12.0)), ..default() }));
+        });
+}
+
+/// 鼠标点击菜单按钮 → 产出 `GameCommand`
+pub fn menu_button_clicks(
+    query: Query<(&ButtonOnMenuPage, &Pressed), Added<Pressed>>,
+    mut commands_writer: MessageWriter<GameCommand>,
+) {
+    for (btn_tag, _pressed) in &query {
+        let command = match btn_tag {
+            ButtonOnMenuPage::StartGameButton => GameCommand::StartGame,
+            ButtonOnMenuPage::ExitGameButton => GameCommand::ExitApp,
+            ButtonOnMenuPage::PlayerCountButton => GameCommand::NextOpponentCount,
+        };
+        commands_writer.write(command);
+    }
+}
+
+/// 菜单里的键盘快捷键：C 开局 / P 换对手数 / Q 退出
+pub fn menu_key_input(keyboard_input: Res<ButtonInput<KeyCode>>, mut commands_writer: MessageWriter<GameCommand>) {
+    if keyboard_input.just_pressed(KeyCode::KeyC) {
+        commands_writer.write(GameCommand::StartGame);
+    }
+    if keyboard_input.just_pressed(KeyCode::KeyP) {
+        commands_writer.write(GameCommand::NextOpponentCount);
+    }
+    if keyboard_input.just_pressed(KeyCode::KeyQ) {
+        commands_writer.write(GameCommand::ExitApp);
+    }
+}
+
+/// 菜单命令处理：真正推进 AppState 与对手数量
+pub fn handle_menu_command(
+    mut commands_reader: MessageReader<GameCommand>,
+    mut app_state: ResMut<NextState<AppState>>,
+    mut app_exit_events: MessageWriter<AppExit>,
     mut player_count: ResMut<MatchPlayerCount>,
 ) {
-    for (interaction, mut color, btn_tag) in &mut interaction_query {
-        match (btn_tag, *interaction) {
-            (ButtonOnMenuPage::StartGameButton, Interaction::Pressed) => {
-                game_state.set(AppState::Game);
+    for command in commands_reader.read() {
+        match command {
+            GameCommand::StartGame => app_state.set(AppState::Game),
+            GameCommand::ExitApp => {
+                app_exit_events.write(AppExit::Success);
             },
-            (ButtonOnMenuPage::StartGameButton, Interaction::Hovered) => {
-                *color = START_BUTTON_HOVER_COLOR.into();
-            },
-            (ButtonOnMenuPage::PlayerCountButton, Interaction::Pressed) => {
+            GameCommand::NextOpponentCount => {
                 *player_count = match *player_count {
                     MatchPlayerCount::One => MatchPlayerCount::Two,
                     MatchPlayerCount::Two => MatchPlayerCount::Three,
                     MatchPlayerCount::Three => MatchPlayerCount::One,
                 };
             },
-            (ButtonOnMenuPage::PlayerCountButton, Interaction::Hovered) => {
-                *color = START_BUTTON_HOVER_COLOR.into();
-            },
-            (ButtonOnMenuPage::ExitGameButton, Interaction::Hovered) => {
-                *color = DARK_GREY.into();
-            },
-            (ButtonOnMenuPage::ExitGameButton, Interaction::Pressed) => {
-                app_exit_events.send(AppExit::Success);
-            },
-            _ => {
-                match btn_tag {
-                    ButtonOnMenuPage::StartGameButton => *color = START_BUTTON_NORMAL_COLOR.into(),
-                    ButtonOnMenuPage::PlayerCountButton => *color = DARK_GREY.into(),
-                    ButtonOnMenuPage::ExitGameButton => *color = Color::NONE.into(),
-                }
-            },
+            // 其余命令只在游戏内生效
+            _ => {},
         }
     }
 }
 
-pub fn menu_key_input_system(
-    keyboard_input: Res<ButtonInput<KeyCode>>,
-    mut button_query: Query<(&mut BackgroundColor, &ButtonOnMenuPage), With<Button>>,
-    mut app_exit_events: EventWriter<AppExit>,
-    mut game_state: ResMut<NextState<AppState>>,
-    mut player_count: ResMut<MatchPlayerCount>,
+/// 按钮三态配色（菜单与游戏共用）
+pub fn update_button_colors(
+    mut query: Query<(&ButtonColors, &mut BackgroundColor, Option<&Hovered>, Option<&Pressed>)>,
 ) {
-    if keyboard_input.just_pressed(KeyCode::KeyC) {
-        for (mut color, btn) in button_query.iter_mut() {
-            if let ButtonOnMenuPage::StartGameButton = btn {
-                *color = START_BUTTON_HOVER_COLOR.into();
-                break;
-            }
-        }
-    }
-    if keyboard_input.just_released(KeyCode::KeyC) {
-        game_state.set(AppState::Game);
-    }
-
-    if keyboard_input.just_pressed(KeyCode::KeyQ) {
-        app_exit_events.send(AppExit::Success);
-    }
-
-    if keyboard_input.just_pressed(KeyCode::KeyP) {
-        for (mut color, btn) in button_query.iter_mut() {
-            if let ButtonOnMenuPage::PlayerCountButton = btn {
-                *color = START_BUTTON_HOVER_COLOR.into();
-                break;
-            }
-        }
-        *player_count = match *player_count {
-            MatchPlayerCount::One => MatchPlayerCount::Two,
-            MatchPlayerCount::Two => MatchPlayerCount::Three,
-            MatchPlayerCount::Three => MatchPlayerCount::One,
+    for (colors, mut background, hovered, pressed) in &mut query {
+        // Hovered 是常驻组件、值随指针变化；Pressed 只在按住期间存在
+        let is_hovered = hovered.map(|h| h.get()).unwrap_or(false);
+        let target = if pressed.is_some() {
+            colors.pressed
+        } else if is_hovered {
+            colors.hovered
+        } else {
+            colors.normal
         };
-    }
-
-    if keyboard_input.just_released(KeyCode::KeyP) {
-        for (mut color, btn) in button_query.iter_mut() {
-            if let ButtonOnMenuPage::PlayerCountButton = btn {
-                *color = DARK_GREY.into();
-                break;
-            }
+        if background.0 != target {
+            background.0 = target;
         }
     }
 }
@@ -219,14 +189,14 @@ pub fn menu_key_input_system(
 pub fn update_player_count_display(
     player_count: Res<MatchPlayerCount>,
     mut text_query: Query<&mut Text>,
-    button_query: Query<(&Children, &ButtonOnMenuPage), With<Button>>,
+    button_query: Query<(&Children, &ButtonOnMenuPage)>,
 ) {
     if player_count.is_changed() {
         for (children, button_tag) in button_query.iter() {
             if matches!(button_tag, ButtonOnMenuPage::PlayerCountButton) {
-                for &child in children.iter() {
-                    if let Ok(mut text) = text_query.get_mut(child) {
-                        text.sections[0].value = format!("对手数量: {}(P)", player_count.count());
+                for child in children {
+                    if let Ok(mut text) = text_query.get_mut(*child) {
+                        **text = format!("对手数量: {}(P)", player_count.count());
                     }
                 }
             }

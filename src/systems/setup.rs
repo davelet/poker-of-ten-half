@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use crate::components::prelude::*;
 
 pub fn setup(mut commands: Commands, _asset_server: Res<AssetServer>) {
-    commands.spawn(Camera2dBundle::default());
+    commands.spawn(Camera2d);
 
     create_deck(commands);
 }

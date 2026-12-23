@@ -13,21 +13,41 @@ pub fn splash_plugin(app: &mut App) {
 }
 
 pub fn menu_plugin(app: &mut App) {
+    // GameCommand 只注册一次（见 game_plugin）；menu 与 game 共用同一条消息通道
     app.add_systems(OnEnter(AppState::Menu), show_menu)
-        .add_systems(Update, (menu_action, menu_key_input_system, update_player_count_display).run_if(in_state(AppState::Menu)))
+        .add_systems(
+            Update,
+            (menu_key_input, menu_button_clicks, handle_menu_command, update_player_count_display)
+                .chain()
+                .run_if(in_state(AppState::Menu)),
+        )
         .add_systems(OnExit(AppState::Menu), despawn_screen::<OnMenuScreen>);
 }
 
 pub fn game_plugin(app: &mut App) {
-    app.init_state::<MatchState>()
+    app.add_message::<GameCommand>()
+        .init_state::<MatchState>()
         .init_state::<DealPokerInMatch>()
+        .init_resource::<SeatBeans>()
         .add_systems(OnEnter(AppState::Game), (shuffle_cards, setup_match_seats, game_setup, update_stage).chain())
-        .add_systems(Update, (game_button_action, game_key_input).run_if(in_state(AppState::Game)))
+        .add_systems(
+            Update,
+            (game_key_input, game_button_clicks, handle_game_command)
+                .chain()
+                .run_if(in_state(AppState::Game)),
+        )
+        .add_systems(Update, update_button_colors)
         .add_systems(
             Update,
             show_match_result
                 .run_if(in_state(AppState::Game))
                 .run_if(resource_changed::<MatchOutcome>),
+        )
+        .add_systems(
+            Update,
+            show_seat_beans
+                .run_if(in_state(AppState::Game))
+                .run_if(resource_changed::<SeatBeans>),
         )
         .add_systems(OnEnter(MatchState::SouthTurn), waiting_deal_south)
         .add_systems(OnEnter(MatchState::DealingSouth), deal_south)

@@ -2,7 +2,7 @@
 
 > 维护日期：2026-12-22  
 > 仓库：`E:\development-programs\rust\poker-of-ten-half`  
-> 分支：`develop`，基线提交 `252a0f0`  
+> 分支：`bevy-0.20`（升级分支），基线提交 `7d34cee`（`develop`）  
 > 说明：本文件是持续更新的进度看板。`[x]` 表示已完成并验收，`[ ]` 表示待开始/进行中。每次推进后请同步更新「五、进度记录」。
 
 ---
@@ -36,7 +36,7 @@
 | 9 | 键盘与按钮操作（C/Q/P/N/J/R/B） | 菜单/游戏 UI | 已实现 | 已实现 | 验收 |
 | 10 | 字体与图标资源加载 | `assets/` | 资源写入 `FontAssets`/`ImageAssets` 但 UI 仍用 unsafe static | 部分实现 | 阶段 4 |
 | 11 | debug 模式一键启动 | 本次需求 | `run-debug.bat` | 已实现 | 阶段 0 |
-| 12 | 豆子/计分结算 | 代码有 `MatchCoin` 与 "豆子100" 文本 | 结算文本已实现（`MatchOutcome`），但豆子仍是硬编码文本，没有真正的加减分 | 部分实现 | 阶段 2 / 5 |
+| 12 | 豆子/计分结算 | 代码有 `MatchCoin` 与 "豆子100" 文本 | 已实现：`SeatBeans` 资源 + `rules::bean_deltas` 逐对结算（庄家 vs 每个闲家各一注 10 豆），按 R 跨轮累计、新局重置 100；面板实时显示，结算文本标注变动；空壳 `MatchCoin` 已删除 | 已实现 | 阶段 2 ✅ |
 | 13 | Splash / Menu / Game / Panic 状态机 | 代码 | Panic 状态只有空 `exit_screen` | 部分实现 | 阶段 4 |
 | 14 | WASM 运行 | README | 文档称 trunk + wasm-bindgen 方案失败；复核确认**当前不可运行**：`Cargo.toml` 未直接依赖 wasm-bindgen（仅作 bevy 的传递依赖）、源码无 `greet` 导出、`index.html` 引用的 `poker-of-ten-half.js` 与 `greet()` 均不存在。注：`wasm32-unknown-unknown` target 在 GNU 工具链上**已安装**，缺的是依赖与产物 | 不可运行 | 阶段 5 |
 | 15 | 自动化测试 | 仓库现状 | 已有 15 项：`src/rules.rs` 10 项纯函数边界测试 + `systems/game/mod.rs` 5 项 ECS 回归测试（用 `MinimalPlugins` + `StatesPlugin` 驱动真实 `display_pokers`） | 部分实现 | 阶段 1 ✅ / 阶段 4 |
@@ -84,7 +84,7 @@
   - 已完成。座位标记由 `setup_match_seats` 按对手数生成，「本轮停牌」复用 `SkipTurn`，重开时（`match_cleanup`）一并清掉并重建
 - [x] 2.2 实现胜负判定：`rules::seat_beats` + `rules::judge_match` 纯函数，爆点优先 → 点数大者赢 → 点数相同牌多者赢 → 点数牌数都相同庄家赢 → 都非庄家则先到者赢；`match_ended` 结算并写入 `MatchOutcome`
 - [x] 2.3 明确「庄家」是谁：固定为南家（玩家自己），README 与代码注释已写明；界面顶部与南家名字都标出庄家身份
-- [ ] 2.4 增加胜负结果 UI 与豆子结算：结果文本已实现（`MatchOutcome` → 桌面结果栏），**豆子仍是硬编码 "豆子100"**，待补加减分逻辑（`src/systems/game/setup/stage.rs:196`）
+- [x] 2.4 胜负结果 UI 与豆子结算：`rules::bean_deltas` 逐对结算（庄家与每个闲家各赌一注 10 豆，`INITIAL_BEANS = 100`），`SeatBeans` 资源跨轮累计、`setup_match_seats` 新局重置；面板豆子文本挂 `PlayerCoinShown` 由 `show_seat_beans` 刷新；结算文本附各家「豆±10」变动；删除空壳 `MatchCoin`
 - [x] 2.5 修复对手数选择：座位标记改由 `setup_match_seats` 在 `OnEnter(AppState::Game)` 与重开时按当前 `MatchPlayerCount` 重建，不再依赖 Startup 生成的 `SkipTurn`
 - [x] 2.6 修正 `waiting_deal_south` 检查 `SouthTurn` 但实际 spawn `DealingSouth` 的不一致
 - [x] 2.7 去掉 `header.rs` 硬编码「双人对局」，改为「N个对手 · 你是庄家，平局算你赢」
@@ -106,13 +106,13 @@
 
 ### 阶段 4 — 稳定性与代码质量（P1）
 
-- [ ] 4.1 完成资源安全重构：UI 改为读取 `FontAssets`/`ImageAssets`，移除 `HAN_FONT_OPTION`/`APP_ICON_IMAGE` 等 unsafe static，消除 `static_mut_refs` warning
+- [x] 4.1 完成资源安全重构：UI 改为读取 `FontAssets`/`ImageAssets`，移除 `HAN_FONT_OPTION`/`APP_ICON_IMAGE` 等 unsafe static，消除 `static_mut_refs` warning（Bevy 0.20 升级时一并改为 `OnceLock`，`static mut` 已清零）
   - 现状是**双写**而非「未迁移」：`splash.rs:15,21` 每次启动同时写入新 Resource 与旧 static，`resources/mod.rs:96,123` 仍读旧的 static。应删掉 static 写入侧，UI 只读 Resource
-- [ ] 4.2 清理空脚手架：`exit.rs`、`MatchCoin`、`MatchPokerSuitCount`、`#[allow(dead_code)]`、未使用变量，目标 0 warning（当前 `cargo build` 实测 5 条 warning，已由阶段 1 的改动从 11 条降下来）
+- [ ] 4.2 清理空脚手架：`exit.rs`、`MatchPokerSuitCount`、`#[allow(dead_code)]`、未使用变量，目标 0 warning（`MatchCoin` 已随阶段 2.4 豆子落地删除）
 - [ ] 4.3 让 `PanicState` 真正置位，并把 `exit_screen` 做成可见错误页或安全退出，避免 panic 后窗口空转
 - [ ] 4.4 CI 增加 `cargo clippy -- -D warnings`；确认 Linux 下构建仍通过
   - 注意：CI 已有 `cargo test --verbose` 步骤（`.github/workflows/rust.yml`），只是当前无测试可跑，不需要重复添加
-- [ ] 4.5 补充 README：本地运行说明（含 GNU 工具链/`run-debug.bat`）、规则细节、庄家定义
+- [x] 4.5 补充 README：本地运行说明（含 GNU 工具链/`run-debug.bat`）、规则细节、庄家定义、操作表与技术栈（Bevy 0.20.1 / Rust 1.97.1）
   - GNU 工具链自包含（内置 `rust-lld`），无需 MSYS2/MinGW，README 不应再暗示需要装 MinGW
 
 **验收**：`cargo build` 0 warning；`cargo test` 通过；panic 有用户可见反馈；文档与实现一致。
@@ -127,6 +127,19 @@
 
 **验收**：按优先级取舍，不阻塞阶段 1~4 的交付。
 
+### 阶段 6 — 框架升级（Bevy 0.14.2 → 0.20.1，已完成）
+
+- [x] 6.1 版本评估：确认旧版本是 0.14.2（2024-09-06 正式版，非 git 快照），最新为 0.20.1（2026-10-28），跨 6 个破坏性 minor；官方迁移指南 h3 小节合计 738 条，MSRV 1.79 → 1.97.1，依赖图 432 → 574 包
+- [x] 6.2 决策：一次直达 0.20.1，只重写 UI/输入层（约 700~900 行），规则层不动；不逐版本平移，不引入 BSN/Feathers
+- [x] 6.3 依赖升级：`bevy = { version = "0.20.1", features = ["complex_script_segmentation"] }`；修掉 `gpu-allocator 0.28 → gilrs-core → windows 0.58` 与 `wgpu-hal 30 → windows 0.62` 的版本冲突（`cargo update -p gilrs-core`）
+- [x] 6.4 UI 层迁移：`NodeBundle → Node`、`TextBundle/TextStyle → TextFont+TextColor`、`ImageBundle → ImageNode`、`Camera2dBundle → Camera2d`、`despawn_recursive → despawn`、`Val::Percent/Px → percent()/px()`、`BorderColor::all`
+- [x] 6.5 资源与全局量：`static mut HAN_FONT_OPTION/APP_ICON_IMAGE/PANIC_FLAG` → `OnceLock`（`HAN_FONT/ICON_IMAGE/PANIC_FLAG`）
+- [x] 6.6 输入层重构：删除伪造 `KeyboardInput` 的 `game_button_action`，改为 `GameCommand` 消息 + `game_button_clicks`（`Button` + `Added<Pressed>`）+ `handle_game_command` 单一处理点；键盘也走同一命令通道；新增 `ButtonColors` 与统一 `update_button_colors`
+- [x] 6.7 状态机语义恢复：0.18 起同值 `set` 也会触发 `OnEnter/OnExit`，`set_if_neq` 在 0.20 改名 `set_if_different`，20 处 `game_state/deal_state.set` 全部替换，避免 Ended/SouthTurn 反复重入
+- [x] 6.8 测试与验证：`cargo test` 35/35 通过（`Text::from_section → Text::new` 等 5 处断言适配），`cargo check --all-targets` 0 warning；真实窗口冒烟：菜单/对局渲染、中文、hover 变绿、对手数 +1、C/N/J 行为、结算文案与牌堆计数均正常
+- [x] 6.9 UI 排版修正：菜单 1280×720 溢出（标题 80→64、图 350→240、按钮 220），对局底部按钮换行（28/40/32 分栏 + 按钮占满列宽），牌堆断行（字号 60/30 → 48/26）
+
+**验收**：升级后规则与玩法不变，`cargo test` 全绿，真实窗口可完整打完一局并结算。
 ---
 
 ## 四、依赖关系与建议顺序
@@ -172,13 +185,16 @@
 | 2026-12-22 | 规则补齐（用户确认） | README | 庄家固定南家（玩家自己）；不超过十点半时点数大者赢；点数相同牌多者赢；点数牌数都相同庄家赢；都非庄家则先到者赢。用户先误说成「点数小者赢」，随后更正为「点数大者赢、同点牌多者赢」 |
 | 2026-12-22 | 落地阶段 2（胜负闭环 + 回合守卫） | `src/rules.rs`、`src/components/game.rs`、`src/resources/mod.rs`、`src/systems/game/mod.rs`、`src/systems/game/setup/{header,stage}.rs`、`src/plugins/mod.rs`、`src/main.rs` | 新增 `seat_beats`/`judge_match`/`rank_others` 纯函数、`SeatScore`/`PlayerFinish`/`MatchOutcome`/`StopOrderCounter`；回合守卫、5 张硬校验、至少 1 张才能停牌、轮转重写、庄家标识与结算结果 UI |
 | 2026-12-22 | 测试累计 31 项 | `src/rules.rs` 17 + `systems/game/mod.rs` 5 + `play_tests.rs` 9 | `cargo test` 31/31 通过；新增「抢牌无效」「停牌后不能再要」「能产生胜负结果」「最后停牌不死循环」四项集成测试 |
+| 2026-12-22 | 规则与回合重构收尾，形成基线提交 | 16 files changed, 1932 insertions | `develop` @ `7d34cee`；测试 33→35 全绿，warning 5→3 |
+| 2026-12-22 | 完成 Bevy 0.14.2 → 0.20.1 升级（规则层保留、UI 层重写） | `Cargo.toml`/`Cargo.lock` + 11 个源文件，新增 `src/components/command.rs` | 35/35 测试通过、0 warning；依赖链 `windows 0.58` 冲突已解 |
+| 2026-12-22 | 真实窗口冒烟 + 排版校正 | 菜单/对局截图（临时，在 `target/` 下） | 中文、hover、C/N/J、结算与牌堆计数均正常；修掉菜单溢出、按钮换行、牌堆断行 |
+| 2026-12-23 | 落地豆子结算（阶段 2.4） | `src/rules.rs`、`src/resources/mod.rs`、`src/components/game.rs`、`src/constants.rs`、`src/systems/game/mod.rs`、`src/systems/game/setup/stage.rs`、`src/plugins/mod.rs`、`src/main.rs`（经 game_plugin 初始化） | 初始 100 豆、每注 10 豆逐对结算、跨轮累计、新局重置、面板实时显示、结算文本带变动；删除空壳 `MatchCoin`；`cargo test` 43/43 全绿（新增 6 项），真实窗口冒烟通过 |
 
 ---
 
 ## 六、下一步
 
-1. **阶段 1.6 交互验收**：手动启动游戏，发到 10 / J / Q / K / 大小王 / 正好 10.5，确认显示点数与爆点行为符合 README（这是阶段 1 唯一未闭环的一项）。
-2. **阶段 2.3 决策「庄家」是谁**：README 的平局规则依赖庄家概念，需要先定下来（建议固定南家/自己为庄家，与「先发牌的人」一致），再写进 README 与代码注释。
-3. **阶段 2.2 实现胜负判定（已完成）**：`rules::seat_beats` 按 README 顺序比较——先判爆点（都爆庄家胜），点数大者胜，点数相同比牌数（多者胜），点数牌数都相同庄家胜；多个闲家都赢庄家时取 `rank_others` 名次最靠前者。
-4. **阶段 2.1 收尾 `SkipTurn` 生命周期**：座位标记已与本轮跳过分离，剩下的「每轮开始清理上一轮跳过标记」依赖 2.2 的轮次结束判定，一并做。
-5. **阶段 2.4 / 2.7**：胜负结果 UI 与豆子结算、`header.rs` 的硬编码「双人对局」。
+1. **阶段 1.6 交互验收**：手动发到 10 / J / Q / K / 大小王 / 正好 10.5，确认显示点数与爆点行为符合 README（升级后已做真实对局冒烟，但没逐牌面覆盖）。
+2. **阶段 3.2 牌堆耗尽规则**：现在耗尽即结束本局；按 README「继续用剩下的牌」，需要决定是否洗回废牌堆。
+3. **阶段 4.2 清理脚手架**：`#![allow(dead_code)]`、`MatchPokerSuitCount` 仍在；`MatchState` 兼作座位与阶段，建议后续拆成 `Seat` / `Phase`。
+4. **阶段 5.5 WASM**：0.20 下未验证，`Cargo.toml` 仍缺 wasm-bindgen 直接依赖；要么补齐产出，要么在 README 标注「暂不支持」。
